@@ -19,7 +19,7 @@ LDFLAGS += -isysroot $(SDK)
 endif
 SOURCES = src/main.c src/metrics.c src/capture.c src/gpu.c src/frontbuffer.c src/gl_capture.c
 
-.PHONY: all test media scene
+.PHONY: all test media scene monitor
 all: $(BUILD)/tinyrec-probe
 
 $(BUILD):
@@ -45,6 +45,12 @@ MEDIA_LIBS = $(PREFIX)/lib/libx264.a $(PREFIX)/lib/libavformat.a \
 media: $(BUILD)/tinyrec-media-probe
 
 scene: $(BUILD)/motion-scene
+
+monitor: $(BUILD)/cpu-monitor
+
+$(BUILD)/cpu-monitor: probes/cpu_monitor.c src/metrics.c src/metrics.h | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) probes/cpu_monitor.c src/metrics.c \
+		$(LDFLAGS) -lproc -o "$@"
 
 $(BUILD)/motion-scene: probes/motion_scene.m src/metrics.c src/display_clock.c src/metrics.h src/display_clock.h | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) probes/motion_scene.m src/metrics.c src/display_clock.c \

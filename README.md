@@ -70,6 +70,26 @@ CFR file cadence and visible frame IDs. Native qualification rejects repeats
 and missing visible IDs. Only use this command when opening the test window
 on the target is acceptable.
 
+For a user-controlled one-minute Java/Minecraft gameplay recording with CPU
+diagnostics:
+
+```sh
+ssh TARGET_HOST 'cd muCap-osx && make ARCH=x86_64 SDK=/Developer/SDKs/MacOSX10.6.sdk monitor'
+python3 scripts/game_record.py UNIQUE-GAMEPLAY-NAME
+```
+
+The recorder starts after a five-second countdown. CPU telemetry samples once
+per second: logical-core busy percentages from Mach counters; total CPU,
+thread count, running threads and RSS for the discovered Java PIDs and recorder
+PID from `libproc`; and a stock `top` log. Process CPU uses one logical core
+as100%, so a multithreaded process can exceed100%. Logical-core totals include
+all processes; they do **not** identify which core Java or muCap ran on.
+Threads migrate and exact per-process/core attribution is not claimed.
+
+Logs, CSVs and recordings remain private ignored artifacts. The diagnostic
+helper does not install tools, modify scheduling/affinity or change routing.
+Full footage/content interpretation remains a separate review step.
+
 ## Raw capture, then compression
 
 ```sh

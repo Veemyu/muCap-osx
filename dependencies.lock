@@ -1,0 +1,6 @@
+# Sources selected for a native Snow Leopard build experiment.
+# Exact revisions are pinned. Archive SHA-256 values are recorded after fetch.
+# x264 is C99; FFmpeg 4.4 uses C99 rather than modern mandatory C11.
+x264 c24e06c2e184345ceb33eb20a15d1024d9fd3497 https://codeload.github.com/mirror/x264/tar.gz/c24e06c2e184345ceb33eb20a15d1024d9fd3497
+ffmpeg 4.4.6 https://ffmpeg.org/releases/ffmpeg-4.4.6.tar.xz
+nasm 2.13.03 https://www.nasm.us/pub/nasm/releasebuilds/2.13.03/nasm-2.13.03.tar.xz

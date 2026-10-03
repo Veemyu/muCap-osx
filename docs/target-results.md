@@ -1,0 +1,237 @@
+# First target measurements
+
+**Current result supersedes the early prototypes below:** a live native-CFR
+1680x1050 H.264 run completed3600/3600 acquisitions/frames over about one minute,
+zero deadline/queue/age drops, zero CFR repeats and a decoded scene counter with
+3600 consecutive IDs. Capture-to-buffered-write p95 was about29 ms.
+All current recording/export paths are CFR; historical VFR probes are obsolete.
+See [framerate policy and OBS research](framerate.md).
+
+These are initial feasibility measurements, not a performance certification.
+No real gameplay, 30-minute A/V recording or automatic GPU switching test has
+been qualified. No display modes, drivers, audio routes or system services
+were changed.
+
+## Verified environment
+
+- Mac OS X 10.6.8, build 10K549, MacBookPro8,2.
+- Core i7-2675QM, eight logical CPUs, 8 GiB RAM.
+- Xcode 4.2 / Apple Clang 3.0, native `/Developer/SDKs/MacOSX10.6.sdk`.
+- Active Radeon HD 6750M, 512 MiB; Intel HD 3000 also enumerated by the OS.
+- Display restored by the user to 1680x1050 at 60 Hz. Initial inventory had
+  800x600; measurements below use the restored native resolution.
+- OpenGL renderer: ATI Radeon HD 6750M, OpenGL 2.1 ATI-1.6.38.
+- OpenCL exposed **one GPU: the Radeon**. The HD 3000 was not exposed as an
+  OpenCL GPU in this configuration. This says nothing about private Quick Sync
+  access and does not establish a public hardware-encoding path.
+
+Both x86_64 and i386 builds use the target SDK and run on the target.
+Encoder/muxer libraries are statically linked; no modern external dylib is
+required. SSE2 is explicitly enabled for the i386 Intel build.
+
+## Encoder and container
+
+Synthetic moving-gradient input, 180 frames, x264 ultrafast/baseline, two
+threads, CRF default, no lookahead/B-frames:
+
+| Output | Encoder mean | Encoder p95 | Total throughput including synthetic fill/mux |
+| --- | --- | --- | --- |
+| 1280x720, nominal 30 FPS | 2.80 ms | 3.03 ms | 196.5 FPS |
+| 1920x1080, nominal 60 FPS | 6.43 ms | 6.97 ms | 86.8 FPS |
+| 1680x1050, nominal 60 FPS | 5.37 ms | 5.83 ms | 103.4 FPS |
+
+The pattern is easy to compress: these numbers do not certify encoding of
+complex gameplay at the same quality/bitrate. i386 also produced frames
+successfully; its 720p probe measured 2.59 ms mean encode time.
+
+Synthetic MOV (720p30) and MP4 (1080p60) files completely decoded on the modern
+host, with exactly 180 frames and durations of 6 and 3 seconds respectively.
+The 720p movie reports BT.709, limited range. Target QuickTime playback is
+not yet qualified.
+
+The first historical probe enabled x264 VFR input, which buffers by one frame
+even with zero lookahead. That path has been removed: current encoding uses
+CFR input, no frame reordering/lookahead and a fixed rational timebase.
+
+## Capture is the present blocker
+
+Initial paced CoreGraphics-only measurements:
+
+| Path | Mean work | p95 work | Observed throughput |
+| --- | --- | --- | --- |
+| Snapshot + direct Quartz scale to 720p BGRA | 33.31 ms | 37.85 ms | 29.8 FPS |
+| Snapshot + native 1680x1050 BGRA materialization | 19.85 ms | 22.32 ms | 48.9 FPS |
+
+Neither establishes the required drop-free baseline, and neither includes
+I420 conversion or encoding. In subsequent serial capture/convert/encode
+probes, display capture settled around **20 FPS**, including the paced variant.
+Native bitmap materialization avoids an expensive provider-copy route, but
+did not resolve the end-to-end limit:
+
+| 720p serial media stage | Mean | p95 |
+| --- | --- | --- |
+| Display snapshot | 36.35 ms | 37.11 ms |
+| Native BGRA materialization | 3.84 ms | 4.16 ms |
+| SIMD scaling/letterbox/I420 | 6.60 ms | 6.78 ms |
+| x264 encode | 2.73 ms | 3.79 ms |
+
+The variation between isolated and combined measurements needs further
+investigation; it must not be presented as a single guaranteed platform limit.
+Distinct frames, tearing and exclusive-fullscreen capture remain unverified.
+
+A bounded two-worker prototype was subsequently measured with four preallocated
+I420 frames, a two-frame queue, explicit ownership, deadline skipping and
+timestamp-correlated VFR output (including the one-frame x264 delay):
+
+| Nominal profile, 120 slots | Captured/encoded | Deadline skips | Throughput | Capture-to-output p95 |
+| --- | --- | --- | --- | --- |
+| 1280x720p30 | 87 / 87 | 33 | 21.53 FPS | 105.07 ms |
+| 1680x1050p60 | 40 / 40 | 80 | 19.85 FPS | 109.50 ms |
+
+No additional queue/age drops occurred in those runs. The i386 one-frame
+start/finish case flushed its delayed frame with a matching timestamp.
+This prototype discards compressed output: file writing and audio are not
+part of these measurements. Parallelization alone did not pass the FPS
+or <=100 ms p95-latency criteria.
+
+`CGWindowListCreateImage` returned quickly, but materializing its 720p-test
+snapshots sometimes took about **1.4 seconds/frame**. That finite comparison
+lasted roughly 162 seconds; WindowServer was observed at 100% during it and
+returned to idle afterward without restarting any service. This backend is
+rejected for the initial recorder. Process timeouts and a per-frame stall
+limit were added before further use.
+
+Read-only `CGLSetFullScreenOnDisplay` failed with CGL error 10012 on this driver.
+That initial negative result was **not** the end of public GL capture: the
+historical `CGLSetFullScreen` API works, as documented in the update below.
+No exclusive `CGDisplayCapture` workaround was attempted.
+
+## GPU transfers and hybrid research
+
+Synthetic own-FBO readback at 1680x1050: synchronous readback p50 2.33 ms;
+double-buffered PBO plus CPU copy p50 6.21 ms. This does not prove Desktop
+capture, asynchronous DMA, cross-GPU sharing or a benefit in the real pipeline.
+
+Nine-candidate, 16x16 SAD probe at 1680x1050:
+
+| Method | Mean |
+| --- | --- |
+| Scalar correctness reference, first run | 45.0 ms |
+| SSE2 implementation, later matched comparison | 4.08 ms |
+| Radeon kernel only, later comparison | 2.96 ms |
+| Radeon including uploads/readback, later comparison | 15.42 ms |
+
+An earlier GPU run measured 5.63 ms including transfers, illustrating
+driver/scheduling sensitivity. Both GPU and SSE2 results exactly matched
+the scalar reference, including a separate odd-sized 31x29 i386 boundary test.
+
+The optimized CPU comparison overturns a misleading scalar-only speedup:
+the tested GPU offload has **no demonstrated overall advantage** over SSE2.
+This bounded candidate is not being integrated into x264. It is also not a
+full encoder movement search: x264 reference reconstruction, costs, ratecontrol
+and mode decisions are not part of the microbenchmark.
+
+## Historical API correction and raw-recording update
+
+The user's ScreenFlow comparison led to rechecking historical capture sources
+rather than treating our CoreGraphics measurements as a hardware ceiling.
+The [2007 Apple sample mirrored here](https://github.com/moksamedia/Screen-Capture)
+uses the old fullscreen binding, a single-buffer context and rectangle/client-
+storage texture fetching. Our C implementation does not bundle that sample.
+
+With the public, deprecated `CGLSetFullScreen` call, the Radeon shared front
+buffer returned the real desktop: RGB mean absolute error was **0.000** against
+the independent CoreGraphics image after vertical flipping. Native readback
+measured about **81 FPS**. The newer `CGLSetFullScreenOnDisplay` still failed
+even after single-buffer/current-context correction; it was not equivalent for
+this use on this target.
+
+The common GL backend uses aligned BGRA storage, checks geometry changes and
+never takes exclusive display ownership or draws to the screen. I420 allocation
+was also corrected to align all planes/strides, not just the allocation base.
+The explicit `--snapshot gl-texture` variant uses Apple rectangle/shared/client-
+storage texture hints and returns correct pixels, but its single-buffered
+copy/flush/get sequence did not improve the full I420 pipeline. No true
+overlapping DMA or zero-copy claim is made.
+
+| Updated short measurement | Result |
+| --- | --- |
+| GL + I420 + x264, 720p30 | 120/120 encoded, no deadline/queue drops, p95 latency 71.14 ms |
+| GL + I420 + x264, 1680x1050p60 | 61/120 encoded, 59 deadline skips, about 29.88 FPS |
+| Shared texture + I420 + x264, native p60 | About 29.53 FPS, no demonstrated improvement |
+| GL raw BGRA to RAM, bounded pipeline | 120/120 completed, no drops, about 60 FPS, p95 latency 16.95 ms |
+| Raw BGRA MOV, separate writer | 60 captured, 52 written, 8 queue/age drops, about 49.56 durable FPS |
+| Raw RGB24 MOV, separate writer | 117/120 captured/written, 3 deadline skips, no queue drops, about 57.26 durable FPS |
+
+Raw is now an actual bounded video-only MOV prototype with host-clock PTS,
+four preallocated BGRA pool buffers and a two-frame queue. `bgr24` strips only
+alpha on the writer worker, reducing storage bandwidth by 25% without changing
+visible RGB bytes. Both BGRA and RGB24 synthetic MOVs decoded bit-exactly,
+including orientation/channel order. Existing files are never overwritten,
+permissions are 0600 and completion includes `fsync`.
+
+All write experiments were deliberately short and capped at 1 GiB; small
+write/flush measurements are not sustained disk certification. The raw workflow
+supports post-compression on the modern editor machine through `scripts/export.sh`,
+with passthrough timestamps rather than frame duplication. A synthetic
+raw-to-H.264 conversion preserved all ten frames and the 0.333333-second duration.
+A separate ten-frame fixture with a 100 ms presentation gap preserved that gap
+and all frame timestamps through export, without duplicate frames.
+No actual desktop pixels were sent to a web/research service.
+The old passthrough/VFR export experiment is historical; current export is CFR only.
+
+At native 60 FPS, BGRA needs 423 MB/s / 254 GB per ten minutes and RGB24 needs
+318 MB/s / 191 GB. A 50 GB estimate for ten minutes therefore requires compression
+or fewer pixels/frames, not plain native RGB. A fast lossless intermediate or
+faster/roomier storage remains an option to investigate; raw alone does not
+make a slow capture API or disk faster.
+
+## Live-source correction and latest qualification
+
+The first fast FBO experiment had correct static comparison pixels but a frozen
+desktop drawable. A decoded moving-scene counter caught this: output cadence
+and frame count alone had hidden stale content. Those runs are **disqualified**.
+
+Refreshing the shared drawable before each read/copy with the existing public
+legacy API fixes the live source. Disabling refresh is now rejected for
+recordings. GPU copy to an owned offscreen FBO followed by overlapped PBO
+download avoids the slow direct front-buffer CPU read without drawing to the
+physical display.
+
+The worker topology was also corrected: BGRA capture is separate from I420
+conversion/encoding/writing; FIFO queues no longer discard young images
+unconditionally. Five BGRA buffers, two queued frames, an explicit retained
+last image and the100-ms age limit bound the CFR resampler. Actual acquisition
+loss and output cadence repeats are different counters.
+
+| Qualified controlled scene | Capture/output | Pipeline loss | Retiming | p95 buffered-write latency |
+| --- | --- | --- | --- | --- |
+| Native CFR74375/1242,~60s | 3600/3600 | 0 | 0 repeats/skips | 29.41 ms |
+| Integer CFR60/1,30s | 1797/1800 | 0 | 4 repeats,1 endpoint cadence skip | 31.89 ms |
+
+The native scene decoded IDs9 through3608 consecutively with no repeated,
+unobserved or backward IDs. The integer30-second scene had four visible repeats,
+no unobserved IDs and no backward IDs. A separate integer60-second run had
+zero pipeline loss but exposed missed updates in the source animation itself;
+its image-content result is not presented as a perfect native capture.
+
+The native BT.709 converter is a bounded custom backend, not a rewritten encoder:
+scalar reference plus runtime SSE2, centered2x2 chroma, padded/negative strides,
+unaligned/tail tests and fixed matrix/range golden vectors. Measured conversion
+fell from about8.6 ms in the tested library path to about3.5 ms. CPU detection
+also showed usable AVX on this particular Sandy-Bridge Snow Leopard kernel;
+AVX is not required or blindly enabled on other systems.
+
+## Current architecture gate
+
+**Native nominal60-Hz CFR H.264 demonstrated with live content and no capture
+loss for one minute.** The exact panel rate is59.883252818, not60.000. Integer60
+CFR is separately supported through explicit cadence resampling, not playback
+speed changes or VFR.
+
+These are controlled desktop runs, not proof of60 distinct frames of exclusive-
+fullscreen gameplay. GPU switching, gameplay impact, long runs, target QuickTime
+playback, audio/A/V sync and a production UI remain unqualified. The tested SAD
+encoder offload still has no advantage over SSE2. Microphone/systemaudio and a
+separate third-stage H.264 writer have not been implemented. Encoding and
+buffered H.264 writing currently share one worker; both are measured explicitly.

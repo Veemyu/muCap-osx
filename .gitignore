@@ -1,0 +1,46 @@
+# Generated builds, downloaded dependencies and private capture artifacts.
+/build/
+/deps/
+/artifacts/
+/DerivedData/
+/.cache/
+
+# Compiler/linker products.
+*.o
+*.a
+*.dylib
+*.so
+*.dSYM/
+
+# Recordings and raw media are never source-control inputs by default.
+*.mov
+*.mp4
+*.mkv
+*.avi
+*.yuv
+*.rgb
+*.bgra
+*.bgr24
+*.wav
+
+# Local credentials and signing material.
+.env
+.env.*
+!.env.example
+*.key
+*.p12
+*.pfx
+
+# Python and test caches.
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Xcode user state and editor/OS noise.
+xcuserdata/
+*.xcuserstate
+*.swp
+*.swo
+*~
+.DS_Store
+._*

@@ -271,6 +271,14 @@ stacks. That strengthens Smooth FPS as a completion-wait candidate, but
 absence in a two-second sample and the changed fullscreen path are not
 proof of its exact implementation or the sole cause of the improvement.
 
+The user subsequently reported no visible tearing in the game, no hard
+drop to 30 FPS under the current OptiFine VSync setting, and chose to retain
+this configuration. Record this as **user-observed display quality**,
+not an independently instrumented scanout/movie-tearing proof or a verified
+adaptive-VSync implementation. Global Beam Sync and recorder defaults
+remain unchanged. No further benchmarks, game-setting changes or display
+takeover tests will start automatically while this configuration is retained.
+
 ## Encoder and container
 
 Synthetic moving-gradient input, 180 frames, x264 ultrafast/baseline, two

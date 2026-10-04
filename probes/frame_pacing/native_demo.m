@@ -6,6 +6,10 @@
 #include <OpenGL/OpenGL.h>
 #include <OpenGL/gl.h>
 #include <libkern/OSAtomic.h>
+#include <mach/mach.h>
+#include <pthread.h>
+#include <sys/resource.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -22,6 +26,24 @@ typedef struct {
 } demo_state;
 
 static demo_state state;
+
+static int current_thread_cpu_ns(uint64_t *value)
+{
+    thread_basic_info_data_t info;
+    mach_msg_type_number_t count = THREAD_BASIC_INFO_COUNT;
+    thread_t thread = mach_thread_self();
+    kern_return_t status = thread_info(thread, THREAD_BASIC_INFO,
+                                       (thread_info_t)&info, &count);
+    kern_return_t released = mach_port_deallocate(mach_task_self(), thread);
+    if (status != KERN_SUCCESS || released != KERN_SUCCESS) {
+        fprintf(stderr, "Cannot read/release render-thread CPU snapshot: %d/%d\n",
+                status, released);
+        return -1;
+    }
+    *value = ((uint64_t)info.user_time.seconds + info.system_time.seconds) * 1000000000 +
+             ((uint64_t)info.user_time.microseconds + info.system_time.microseconds) * 1000;
+    return 0;
+}
 
 static void draw_scene(unsigned frame)
 {
@@ -53,6 +75,7 @@ static void *render_frames(void *opaque)
     CGLContextObj context = [s->context CGLContextObj];
     unsigned frame = 0;
     uint64_t start, end, deadline = 0;
+    uint64_t cpu_start, cpu_end;
     GLint swap = s->swap, mp = s->mp_swaps;
     GLint reported_swap;
     CGLError error;
@@ -80,6 +103,22 @@ static void *render_frames(void *opaque)
         s->failed = 1;
         goto finish;
     }
+    {
+        struct sched_param parameters;
+        int policy, nice_value, status;
+        errno = 0;
+        nice_value = getpriority(PRIO_PROCESS, 0);
+        status = pthread_getschedparam(pthread_self(), &policy, &parameters);
+        if (errno || status) {
+            fprintf(stderr, "Cannot inspect own process/thread scheduling\n");
+            s->failed = 1;
+            goto finish;
+        }
+        printf("process_nice=%d render_sched_policy=%d render_sched_policy_name=%s render_sched_priority=%d "
+               "priority_changed=0\n", nice_value, policy,
+               policy == SCHED_OTHER ? "other" : policy == SCHED_FIFO ? "fifo" :
+               policy == SCHED_RR ? "rr" : "unknown", parameters.sched_priority);
+    }
     if (s->pacer == 1 && tr_display_clock_open(&clock, CGMainDisplayID())) {
         s->failed = 1;
         goto finish;
@@ -98,6 +137,10 @@ static void *render_frames(void *opaque)
         }
     }
     start = tr_now_ns();
+    if (current_thread_cpu_ns(&cpu_start)) {
+        s->failed = 1;
+        goto finish;
+    }
     while (!OSAtomicAdd32Barrier(0, &s->stop) && frame < MAX_FRAMES &&
            tr_now_ns() - start < (uint64_t)s->seconds * 1000000000) {
         uint64_t woke, drawn, ready;
@@ -155,6 +198,14 @@ static void *render_frames(void *opaque)
         ++frame;
     }
     end = tr_now_ns();
+    if (current_thread_cpu_ns(&cpu_end)) {
+        s->failed = 1;
+        goto finish;
+    }
+    printf("render_thread_cpu_ms=%.3f render_thread_cpu_pct=%.3f "
+           "swap_wall_time_is_not_cpu_utilization=1\n",
+           (cpu_end - cpu_start) / 1e6,
+           (cpu_end - cpu_start) * 100.0 / (end - start));
     printf("present_probe_frames=%u elapsed_ms=%.3f metric_frame_limit=%u "
            "tearing_free_not_proven=1 global_beam_sync=unchanged\n",
            frame, (end - start) / 1e6, frame == MAX_FRAMES);

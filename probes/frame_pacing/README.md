@@ -66,6 +66,20 @@ reference and app-key swap1 runs returned182/181 frames, with swap wall means
 No improvement, physical tearing freedom or removal of the30/60 clamp has
 yet been established by these light-scene smoke tests.
 
+Four further three-second native-paced runs, reference/app-key and swap1/0,
+returned179..181 frames without crashes. App-key alone showed no clear
+difference in this light scene. Native swap1 returned in about13.3 ms mean;
+swap0 returned in about0.23 ms. That is blocking wall time, not CPU utilization.
+Own-thread CPU snapshots subsequently measured3.21% of one core for swap1
+versus1.33% for swap0, with default nice0/SCHED_OTHER and no priority change.
+Neither fast return nor these frame counts establish tearing-free scanout.
+
+Installed game-library inventory identified LWJGL2.4.2 and Java6u65, not
+the newer2.x source previously used as design reference. Its pinned public
+`Display.sync` uses a1ms sleep/late-compensation loop and rebases on observed
+time. Any JNI/library comparison must use that actual version and an owned
+demo, not modify the original game jars.
+
 Display and movie tearing need separate validation. A row-consistent capture
 does not establish tear-free scanout. Global Disabled is only a manually
 selected diagnostic condition; it is not automatically used by this probe.

@@ -205,6 +205,28 @@ Next discriminating work: matched-scene capture-only versus encode-only
 ablation, followed by public display-phase/context-refresh experiments
 while preserving live image checks. No automatic default promotion.
 
+## VRAM after graceful game shutdown
+
+After the user saved/quit Minecraft normally, the Radeon registry reported
+489,238,528 free bytes, about466.6 MiB. Relative to the earlier no-recorder
+game-open baseline of99.3 MiB free, about367.2 MiB was reclaimed; with a
+nominal512 MiB card, remaining system-wide use is about45.4 MiB.
+
+Thus the game's resources make a substantial contribution to the observed
+400-450 MiB total, but these remain driver-wide, time-separated measurements,
+not a precise per-process allocation ledger. Recording previously reduced
+free VRAM by about9.3 MiB, not hundreds of MiB. No doubled Radeon allocation
+from GPU muxing is demonstrated. The integrated GPU has separate/shared
+memory accounting and cannot be summed into the Radeon512-MiB budget.
+One1680x1050 RGBA image is about6.73 MiB; renderbuffers/depth/mipmaps/chunk
+geometry and WindowServer resources also count. PBO residency is driver-
+dependent; x264/I420 buffers here are CPU RAM, not fixed GPU VRAM allocations.
+
+Relevant saved graphics preferences were read without modification:
+`ofSmoothFps=true`, `ofLoadFar=false`, `ofPreloadedChunks=0`, mipmaps0.
+Smooth FPS is therefore a concrete manual-setting ablation candidate,
+consistent with the glFinish stacks but not yet proven to cause them.
+
 ## Encoder and container
 
 Synthetic moving-gradient input, 180 frames, x264 ultrafast/baseline, two

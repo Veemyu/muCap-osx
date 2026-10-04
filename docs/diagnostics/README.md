@@ -137,6 +137,44 @@ selects the [CPU conversion/cache experiments](../cpu-optimization.md).
 It never changes the frame budget or Beam Sync. CPU-only `convert-bench`
 does not open the rainbow window.
 
+## Synchronized CPU/GPU/queue diagnostics
+
+For a prepared game scene, holding Render Distance and Automatic fixed:
+
+```sh
+ssh TARGET_HOST 'cd muCap-osx && make ARCH=x86_64 SDK=/Developer/SDKs/MacOSX10.6.sdk monitor gpu-monitor media'
+python3 scripts/game_record.py UNIQUE-NORMAL-DIAGNOSTIC --snapshot gl-blit \
+  --cpu-copy linear --convert native-vex --beam-sync automatic \
+  --render-distance Normal --gpu --baseline-seconds 15
+```
+
+This collects a no-recorder baseline, then one integer60 gameplay minute.
+CPU/core and GPU samplers are separate processes from capture. Each has a
+dedicated CSV writer thread and a bounded eight-row queue; samples are
+timestamped before publishing, not when written. Recorder queue timings
+are stored in preallocated memory and printed only after recording stops.
+No GPU/CPU sampling or diagnostic file writing is added to its capture loop.
+
+Both CSVs include absolute Mach-host nanoseconds, sample lateness and
+explicit missed-slot counts. Recorder logs provide the same host epoch.
+Output errors/overruns fail diagnostics, never silently drop or retimestamp
+samples. CPU percentage uses100% per logical core; aggregate core counters
+cannot identify which exact core a process used.
+
+On this target, direct WindowServer task-info access is denied. Its CPU data
+is collected separately with unprivileged stock `top`; no escalation.
+The GPU monitor reads the public IORegistry `PerformanceStatistics` of
+`ATIRadeonX3000`. These are **driver-wide raw counters**, not per-process
+GPU percentages. Wait counters are not GPU utilization; `*PerSample`
+values must not be normalized to seconds without confirming the driver's
+sampling period. Inspect submit/read stamps for freshness. Unsupported
+counter values are reported as unavailable, not zero.
+
+Queue high-water, evictions, unavailable pool slots, stale-age drops,
+publish-to-dequeue delay and source age distinguish recorder backpressure
+from game/WindowServer synchronization. Keep monitoring identical in
+paired Short/Normal and no-recorder/recorder conditions.
+
 ## Primary sources
 
 - [Apple QA1236: Quartz Debug and Beam Sync](https://developer.apple.com/library/archive/qa/qa1236/_index.html)

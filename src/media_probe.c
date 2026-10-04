@@ -705,16 +705,19 @@ typedef struct {
     enum frame_state state[FRAME_POOL_SIZE];
     int queue[2], count, finished, failed;
     uint64_t captured_at[FRAME_POOL_SIZE];
+    uint64_t queued_at[FRAME_POOL_SIZE];
     pthread_mutex_t mutex;
     pthread_cond_t ready;
     unsigned dropped, encoded, converted;
     unsigned repeated, source_used, cadence_skips;
     unsigned conversion_cache_hits;
+    unsigned dequeued, queue_high_water, queue_evictions, no_free_slots, stale_drops;
     int last_raw;
     uint64_t start_ns, last_source_ns;
     uint8_t *raw_payload;
     size_t raw_bytes;
     double *latency, *encode_time, *convert_time, *io_time;
+    double *queue_wait, *frame_age;
 } pipeline;
 
 static void thread_check(int status, const char *stage)
@@ -817,10 +820,16 @@ static void *pipeline_encoder(void *opaque)
         if (index < 0)
             break;
         source_time = p->captured_at[index];
+        {
+            uint64_t now = tr_now_ns();
+            p->queue_wait[p->dequeued] = (now - p->queued_at[index]) / 1e6;
+            p->frame_age[p->dequeued++] = (now - source_time) / 1e6;
+        }
         if (tr_now_ns() - p->captured_at[index] > UINT64_C(100000000)) {
             thread_check(pthread_mutex_lock(&p->mutex), "Stale frame lock");
             p->state[index] = FRAME_FREE;
             ++p->dropped;
+            ++p->stale_drops;
             thread_check(pthread_mutex_unlock(&p->mutex), "Stale frame unlock");
             continue;
         }
@@ -934,7 +943,10 @@ static int run_pipeline(x264_t *encoder, const media_options *options)
     p.encode_time = calloc(options->frames, sizeof(double));
     p.convert_time = calloc(options->frames, sizeof(double));
     p.io_time = calloc(options->frames, sizeof(double));
+    p.queue_wait = calloc(options->frames, sizeof(double));
+    p.frame_age = calloc(options->frames, sizeof(double));
     if (!p.latency || !p.encode_time || !capture_times || !p.convert_time || !p.io_time ||
+        !p.queue_wait || !p.frame_age ||
         !p.capture_width || !p.capture_height) {
         fprintf(stderr, "Pipeline metrics allocation failed\n");
         goto cleanup;
@@ -1089,6 +1101,7 @@ static int run_pipeline(x264_t *encoder, const media_options *options)
                 break;
             }
             ++p.dropped;
+            ++p.no_free_slots;
             thread_check(pthread_mutex_unlock(&p.mutex), "Capture status unlock");
             if (phase) {
                 uint64_t discarded;
@@ -1166,9 +1179,13 @@ static int run_pipeline(x264_t *encoder, const media_options *options)
             p.queue[0] = p.queue[1];
             --p.count;
             ++p.dropped;
+            ++p.queue_evictions;
         }
         p.state[index] = FRAME_QUEUED;
+        p.queued_at[index] = tr_now_ns();
         p.queue[p.count++] = index;
+        if ((unsigned)p.count > p.queue_high_water)
+            p.queue_high_water = p.count;
         thread_check(pthread_cond_signal(&p.ready), "Publish wake");
         thread_check(pthread_mutex_unlock(&p.mutex), "Publish unlock");
     }
@@ -1181,6 +1198,8 @@ static int run_pipeline(x264_t *encoder, const media_options *options)
     finish = tr_now_ns();
     if (p.failed || !p.encoded || !captured)
         goto destroy;
+    printf("record_host_epoch_ns=%llu timing_clock=mach-host\n",
+           (unsigned long long)p.start_ns);
     tr_report(options->raw ? "parallel-raw-capture" : "parallel-bgra-capture",
               capture_times, captured, finish - start);
     tr_report(options->raw ? "parallel-raw-write" : "encoder-convert-encode-write",
@@ -1204,6 +1223,11 @@ static int run_pipeline(x264_t *encoder, const media_options *options)
     printf("conversion_cache_hits=%u conversion_source_frames=%u "
            "cache_hits_are_not_cfr_cadence_repeats=1\n",
            p.conversion_cache_hits, p.converted);
+    printf("queue_high_water=%u queue_full_evictions=%u capture_no_free_slots=%u "
+           "stale_age_drops=%u dequeued=%u\n",
+           p.queue_high_water, p.queue_evictions, p.no_free_slots, p.stale_drops, p.dequeued);
+    tr_report("queue-publish-to-dequeue-wait", p.queue_wait, p.dequeued, finish - start);
+    tr_report("source-age-at-dequeue", p.frame_age, p.dequeued, finish - start);
     if (capture.gl.reads)
         printf("gl_geometry_check_mean_ms=%.3f gl_transfer_mean_ms=%.3f reads=%llu\n",
                capture.gl.geometry_ns / 1e6 / capture.gl.reads,
@@ -1259,6 +1283,8 @@ cleanup:
     free(p.encode_time);
     free(p.convert_time);
     free(p.io_time);
+    free(p.queue_wait);
+    free(p.frame_age);
     return result;
 }
 

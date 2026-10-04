@@ -28,7 +28,7 @@ VEX_OBJECT = $(BUILD)/native-convert-vex.o $(BUILD)/native-convert-vex-row.o
 VEX_FORMAT = $(if $(filter i386%,$(X86_TARGET)),macho32,macho64)
 endif
 
-.PHONY: all test media scene monitor
+.PHONY: all test media scene monitor gpu-monitor
 all: $(BUILD)/tinyrec-probe
 
 $(BUILD)/native-convert-vex.o: src/native_convert.c src/native_convert.h | $(BUILD)
@@ -80,8 +80,14 @@ scene: $(BUILD)/motion-scene
 
 monitor: $(BUILD)/cpu-monitor
 
-$(BUILD)/cpu-monitor: probes/cpu_monitor.c src/metrics.c src/metrics.h | $(BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) probes/cpu_monitor.c src/metrics.c \
+gpu-monitor: $(BUILD)/gpu-monitor
+
+$(BUILD)/gpu-monitor: probes/gpu_monitor.c src/metrics.c src/metrics.h src/diagnostic_csv.c src/diagnostic_csv.h | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) probes/gpu_monitor.c src/metrics.c src/diagnostic_csv.c \
+		$(LDFLAGS) -framework IOKit -o "$@"
+
+$(BUILD)/cpu-monitor: probes/cpu_monitor.c src/metrics.c src/metrics.h src/diagnostic_csv.c src/diagnostic_csv.h | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) probes/cpu_monitor.c src/metrics.c src/diagnostic_csv.c \
 		$(LDFLAGS) -lproc -o "$@"
 
 $(BUILD)/motion-scene: probes/motion_scene.m src/metrics.c src/display_clock.c src/metrics.h src/display_clock.h | $(BUILD)

@@ -1,6 +1,8 @@
 #include "metrics.h"
+#include "diagnostic_csv.h"
 
 #include <libproc.h>
+#include <errno.h>
 #include <mach/mach.h>
 #include <mach/processor_info.h>
 #include <stdint.h>
@@ -38,7 +40,13 @@ int main(int argc, char **argv)
     uint64_t before[64 * CPU_STATE_MAX], after[64 * CPU_STATE_MAX];
     struct proc_taskinfo previous[16];
     unsigned pids[16], i, sample, seconds, cores, previous_cores;
-    uint64_t begin, last;
+    uint64_t begin;
+    uint64_t previous_pid_ns[16];
+    unsigned warned[16] = {0};
+    tr_csv_writer writer;
+    tr_csv_line line = {{0}, 0};
+    int result = 1;
+    unsigned skipped = 0;
     if (argc < 3 || argc > 18 || tr_parse_uint(argv[1], 1, 120, &seconds)) {
         fprintf(stderr, "Usage: cpu-monitor SECONDS PID [PID...]\n");
         return 2;
@@ -54,30 +62,42 @@ int main(int argc, char **argv)
             fprintf(stderr, "Cannot inspect requested PID %u\n", pids[i]);
             return 1;
         }
+        previous_pid_ns[i] = tr_now_ns();
     }
     if (core_ticks(before, &previous_cores) || tr_watchdog_start(seconds + 10))
         return 1;
-    setvbuf(stdout, NULL, _IOLBF, 0);
-    printf("elapsed_s");
+    if (tr_csv_open(&writer)) return 1;
+#define APPEND(...) do { if (tr_csv_append(&line, __VA_ARGS__)) goto cleanup; } while (0)
+    APPEND("elapsed_s,host_time_ns,sample_lateness_ms,sampling_skips");
     for (i = 0; i < previous_cores; ++i)
-        printf(",core%u_busy_pct", i);
+        APPEND(",core%u_busy_pct", i);
     for (i = 0; i < (unsigned)argc - 2; ++i)
-        printf(",pid%u_cpu_pct,pid%u_threads,pid%u_running,pid%u_rss_mib",
+        APPEND(",pid%u_cpu_pct,pid%u_threads,pid%u_running,pid%u_rss_mib",
                pids[i], pids[i], pids[i], pids[i]);
-    putchar('\n');
-    begin = last = tr_now_ns();
+    APPEND("\n");
+    if (tr_csv_publish(&writer, &line)) goto cleanup;
+    begin = tr_now_ns();
     for (sample = 1; sample <= seconds; ++sample) {
-        uint64_t now, interval;
+        uint64_t now;
         if (tr_wait_until_ns(begin + (uint64_t)sample * 1000000000) ||
             core_ticks(after, &cores))
-            return 1;
+            goto cleanup;
         now = tr_now_ns();
-        interval = now - last;
+        {
+            unsigned actual = (unsigned)((now - begin) / 1000000000);
+            if (actual > sample) {
+                skipped += actual - sample;
+                sample = actual;
+                fprintf(stderr, "CPU diagnostic sampling deadline missed\n");
+            }
+        }
         if (cores != previous_cores) {
             fprintf(stderr, "Logical-core topology changed\n");
-            return 1;
+            goto cleanup;
         }
-        printf("%.6f", (now - begin) / 1e9);
+        line.used = 0;
+        APPEND("%.6f,%llu,%.3f,%u", (now - begin) / 1e9, (unsigned long long)now,
+               (now - begin - (uint64_t)sample * 1000000000) / 1e6, skipped);
         for (i = 0; i < cores; ++i) {
             unsigned state;
             uint64_t total = 0, idle = 0;
@@ -88,25 +108,42 @@ int main(int argc, char **argv)
                 if (state == CPU_STATE_IDLE)
                     idle = delta;
             }
-            printf(",%.3f", total ? (total - idle) * 100.0 / total : 0.0);
+            APPEND(",%.3f", total ? (total - idle) * 100.0 / total : 0.0);
         }
         for (i = 0; i < (unsigned)argc - 2; ++i) {
             struct proc_taskinfo current;
+            errno = 0;
             if (proc_pidinfo(pids[i], PROC_PIDTASKINFO, 0, &current,
                              sizeof(current)) != sizeof(current)) {
-                printf(",NA,NA,NA,NA");
+                APPEND(",NA,NA,NA,NA");
+                if (!warned[i]) {
+                    fprintf(stderr, "PID %u telemetry unavailable: %s\n", pids[i],
+                            errno ? strerror(errno) : "short proc_pidinfo result");
+                    warned[i] = 1;
+                }
             } else {
                 uint64_t cpu = current.pti_total_user + current.pti_total_system;
                 uint64_t old = previous[i].pti_total_user + previous[i].pti_total_system;
-                printf(",%.3f,%d,%d,%.3f", cpu >= old ? (cpu - old) * 100.0 / interval : 0.0,
+                if (cpu >= old)
+                    APPEND(",%.3f", (cpu - old) * 100.0 / (now - previous_pid_ns[i]));
+                else {
+                    APPEND(",NA");
+                    fprintf(stderr, "PID %u CPU counter reset\n", pids[i]);
+                }
+                APPEND(",%d,%d,%.3f",
                        current.pti_threadnum, current.pti_numrunning,
                        current.pti_resident_size / 1048576.0);
                 previous[i] = current;
+                previous_pid_ns[i] = now;
+                warned[i] = 0;
             }
         }
-        putchar('\n');
+        APPEND("\n");
+        if (tr_csv_publish(&writer, &line)) goto cleanup;
         memcpy(before, after, cores * CPU_STATE_MAX * sizeof(before[0]));
-        last = now;
     }
-    return 0;
+    result = 0;
+cleanup:
+    if (tr_csv_close(&writer)) result = 1;
+    return result;
 }

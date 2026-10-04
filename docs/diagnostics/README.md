@@ -83,6 +83,9 @@ remains CFR, with expected cadence repeats counted separately from loss.
 Lossy decoded frame hashes and HUD updates do not prove source uniqueness.
 
 Use the controlled scene's visible frame IDs for live-capture qualification.
+Its temporary window floats above ordinary game windows so that a running
+game cannot silently replace the counter source. A covered/invalid counter
+fails qualification; successful pipeline counts never override that failure.
 Keep recordings, screenshots, monitoring data and logs in private ignored
 artifacts; publish only non-sensitive summarized results.
 

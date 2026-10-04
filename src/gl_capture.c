@@ -263,7 +263,7 @@ int tr_gl_capture_read(tr_gl_capture *capture)
 
 int tr_gl_capture_submit(tr_gl_capture *capture, unsigned slot, uint64_t timestamp)
 {
-    uint64_t begin = tr_now_ns(), checked;
+    uint64_t begin = tr_now_ns(), checked, stage;
     GLenum error;
     GLuint texture = slot == 2 ? capture->texture3 : slot == 1 ? capture->texture2 : capture->texture;
     unsigned pbo = slot < 2 ? capture->pbos[slot] : 0;
@@ -279,6 +279,7 @@ int tr_gl_capture_submit(tr_gl_capture *capture, unsigned slot, uint64_t timesta
     }
     checked = tr_now_ns();
     capture->geometry_ns += checked - begin;
+    stage = checked;
     if (capture->refresh_drawable) {
         CGLError status;
         glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, 0);
@@ -294,6 +295,8 @@ int tr_gl_capture_submit(tr_gl_capture *capture, unsigned slot, uint64_t timesta
         }
         glReadBuffer(GL_FRONT);
     }
+    capture->refresh_ns += tr_now_ns() - stage;
+    stage = tr_now_ns();
     if (capture->copy_fbo) {
         glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, 0);
         glReadBuffer(GL_FRONT);
@@ -325,6 +328,8 @@ int tr_gl_capture_submit(tr_gl_capture *capture, unsigned slot, uint64_t timesta
         glEnd();
         glDisable(GL_TEXTURE_RECTANGLE_ARB);
     }
+    capture->gpu_copy_ns += tr_now_ns() - stage;
+    stage = tr_now_ns();
     if (pbo) {
         glBindBuffer(GL_PIXEL_PACK_BUFFER, pbo);
         glReadPixels(0, 0, capture->width, capture->height, GL_BGRA,
@@ -341,6 +346,7 @@ int tr_gl_capture_submit(tr_gl_capture *capture, unsigned slot, uint64_t timesta
         glReadBuffer(GL_FRONT);
     }
     error = glGetError();
+    capture->readback_ns += tr_now_ns() - stage;
     if (error != GL_NO_ERROR) {
         fprintf(stderr, "PBO submission failed: 0x%x\n", error);
         return -1;

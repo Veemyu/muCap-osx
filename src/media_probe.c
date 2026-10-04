@@ -853,6 +853,17 @@ static void *pipeline_encoder(void *opaque)
     return NULL;
 }
 
+#define GL_STAGE_COUNT 5
+
+static void gl_stage_totals(const tr_gl_capture *capture, uint64_t totals[GL_STAGE_COUNT])
+{
+    totals[0] = capture->refresh_ns;
+    totals[1] = capture->gpu_copy_ns;
+    totals[2] = capture->readback_ns;
+    totals[3] = capture->map_ns;
+    totals[4] = capture->copy_ns;
+}
+
 static int run_pipeline(x264_t *encoder, const media_options *options)
 {
     pipeline p;
@@ -869,6 +880,8 @@ static int run_pipeline(x264_t *encoder, const media_options *options)
     unsigned gpu_slots = phase == 2 ? 3 : 2;
     uint64_t start = 0, finish;
     double *capture_times = calloc(options->frames, sizeof(double));
+    double *gl_times[GL_STAGE_COUNT] = {NULL};
+    unsigned stage_index;
     int result = -1, worker_started = 0, picture_allocated = 0;
     memset(&p, 0, sizeof(p));
     p.output.fd = -1;
@@ -886,6 +899,14 @@ static int run_pipeline(x264_t *encoder, const media_options *options)
         fprintf(stderr, "Pipeline metrics allocation failed\n");
         goto cleanup;
     }
+    if (phase)
+        for (stage_index = 0; stage_index < GL_STAGE_COUNT; ++stage_index) {
+            gl_times[stage_index] = calloc(options->frames, sizeof(double));
+            if (!gl_times[stage_index]) {
+                fprintf(stderr, "GL stage metrics allocation failed\n");
+                goto cleanup;
+            }
+        }
     thread_check(pthread_mutex_init(&p.mutex, NULL), "Pipeline mutex init");
     thread_check(pthread_cond_init(&p.ready, NULL), "Pipeline condition init");
     if (options->raw && raw_budget(options))
@@ -982,6 +1003,7 @@ static int run_pipeline(x264_t *encoder, const media_options *options)
         unsigned i, current_slot;
         int index = -1;
         uint64_t begin;
+        uint64_t before[GL_STAGE_COUNT];
         double stages[3];
         if (tr_wait_until_ns(start + capture_deadline(options, slot + phase))) {
             pipeline_fail(&p, "Capture pacing failed");
@@ -1042,6 +1064,7 @@ static int run_pipeline(x264_t *encoder, const media_options *options)
             uint64_t source_time;
             unsigned next = (pending_slot + phase) % gpu_slots;
             int failed;
+            gl_stage_totals(&capture.gl, before);
             if (options->pbo_map_first)
                 failed = tr_gl_capture_take(&capture.gl, pending_slot, p.raw_pixels[index],
                                             p.capture_width * 4, 1, &source_time) ||
@@ -1056,6 +1079,13 @@ static int run_pipeline(x264_t *encoder, const media_options *options)
             }
             pending_slot = (pending_slot + 1) % gpu_slots;
             capture_times[captured++] = (tr_now_ns() - begin) / 1e6;
+            {
+                uint64_t after[GL_STAGE_COUNT];
+                gl_stage_totals(&capture.gl, after);
+                for (stage_index = 0; stage_index < GL_STAGE_COUNT; ++stage_index)
+                    gl_times[stage_index][captured - 1] =
+                        (after[stage_index] - before[stage_index]) / 1e6;
+            }
             begin = source_time;
         } else {
             size_t y;
@@ -1131,6 +1161,15 @@ static int run_pipeline(x264_t *encoder, const media_options *options)
                capture.gl.map_ns / 1e6 / capture.gl.reads,
                capture.gl.copy_ns / 1e6 / capture.gl.reads,
                options->pbo_map_first ? "map-first" : "submit-first");
+    if (phase) {
+        const char *names[GL_STAGE_COUNT] = {
+            "gl-drawable-refresh-cpu", "gl-copy-draw-cpu", "gl-readback-submit-cpu",
+            "gl-map-wait-cpu", "gl-buffer-copy-cpu"
+        };
+        printf("gl_stage_timing=cpu-wall-time gpu_execution_time_measured=0\n");
+        for (stage_index = 0; stage_index < GL_STAGE_COUNT; ++stage_index)
+            tr_report(names[stage_index], gl_times[stage_index], captured, finish - start);
+    }
     result = 0;
 destroy:
     if (worker_started)
@@ -1155,6 +1194,8 @@ destroy:
     thread_check(pthread_cond_destroy(&p.ready), "Pipeline condition destroy");
     thread_check(pthread_mutex_destroy(&p.mutex), "Pipeline mutex destroy");
 cleanup:
+    for (stage_index = 0; stage_index < GL_STAGE_COUNT; ++stage_index)
+        free(gl_times[stage_index]);
     tr_display_clock_close(&display_clock);
     capture_close(&capture);
     raw_converter_close(&p.converter);

@@ -97,6 +97,7 @@ int main(int argc, char **argv)
         return 1;
     }
     [window setReleasedWhenClosed:NO];
+    [window setLevel:NSFloatingWindowLevel];
     view = [[MotionScene alloc] initWithFrame:NSMakeRect(0, 0,
         [[NSScreen mainScreen] frame].size.width, [[NSScreen mainScreen] frame].size.height)
         seconds:duration refresh:refresh];

@@ -21,6 +21,7 @@ typedef struct {
     uint64_t timestamps[3];
     uint64_t geometry_ns, transfer_ns, reads;
     uint64_t submit_ns, map_ns, copy_ns;
+    uint64_t refresh_ns, gpu_copy_ns, readback_ns;
 } tr_gl_capture;
 
 int tr_gl_extension_supported(const char *list, const char *name);

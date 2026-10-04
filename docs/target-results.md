@@ -115,6 +115,33 @@ NASM VEX128 kernel and bounded exact-input caching. See
 [CPU results and toolchain limitations](cpu-optimization.md). No CPU/GPU
 experimental backend was promoted to default.
 
+## Native-VEX gameplay minute with Tiny render distance
+
+A subsequent requested minute used `gl-blit linear automatic native-vex`,
+with caching disabled. The user set Minecraft Render Distance to **Tiny**,
+keeping1680x1050 capture and a maximized windowed game.
+
+Full decode and exact PTS checks passed:3600 frames,60.000 seconds,
+60/1 CFR, timebase1/15360 and every PTS increment256. All3593 native
+capture slots were acquired/used; zero deadline/queue/age losses and seven
+expected cadence repeats. Conversion mean/p95 was2.878/2.944 ms, capture
+1.887/1.989 ms, combined worker10.260/12.952 ms, buffered latency
+p95/p9935.996/46.236 ms. The movie size is274,480,801 bytes.
+
+F3 samples at0/10/20/30/40/50 seconds show59-60 game FPS. Quartz Debug
+visibly has Automatic selected in the inspected frame. A gameplay-only
+ROI at(1000,350),600x300, spatially scaled to200x100 without temporal
+resampling, shows balanced neighboring changes: median strong/weak parity
+ratio1.009 over60 active one-second windows, none above3. This supports
+60-class motion rather than the earlier30-FPS alternating pattern, but
+lossy decoded differences cannot prove every source image was unique.
+
+This is not an isolated converter A/B: render distance and scene also
+changed. The game-FPS increase must not be attributed solely to VEX.
+The display/capture clock is still59.883252818 Hz, so exact integer60
+output necessarily retains the seven counted cadence repeats; no claim
+of3600 unique physical presentations or tearing-free capture is made.
+
 ## Encoder and container
 
 Synthetic moving-gradient input, 180 frames, x264 ultrafast/baseline, two

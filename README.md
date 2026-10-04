@@ -35,6 +35,9 @@ For Quartz Debug Beam Sync controls, OpenGL Driver Monitor setup and
 benchmark interpretation, see [graphics diagnostics](docs/diagnostics/README.md).
 For opt-in AVX1 conversion, upper-state cleanup and bounded input caching,
 see [CPU experiments](docs/cpu-optimization.md). The default remains unchanged.
+The separate [owned present/pacing probe](probes/frame_pacing/README.md)
+compares public CGL/CoreVideo and app-only coalescing controls; it does not
+patch Minecraft or automatically change system settings.
 
 ## Build and run
 

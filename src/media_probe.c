@@ -1046,7 +1046,7 @@ static int run_pipeline(x264_t *encoder, const media_options *options)
            (double)options->capture_num / options->capture_den, capture_slots, options->frames);
     start = tr_now_ns();
     if (options->display_clock) {
-        if (tr_display_clock_anchor(&display_clock, options->fps, options->phase_us, &start) ||
+        if (tr_display_clock_anchor(&display_clock, options->phase_us, &start) ||
             tr_wait_until_ns(start))
             pipeline_fail(&p, "Display-aligned pacing failed");
         printf("pacing=display-aligned target_fps=%u phase_us=%u\n",

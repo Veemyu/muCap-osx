@@ -1,5 +1,6 @@
 #include "display_clock.h"
 #include "metrics.h"
+#include "pacing.h"
 
 #include <libkern/OSAtomic.h>
 #include <stdio.h>
@@ -65,6 +66,14 @@ int tr_display_clock_open(tr_display_clock *clock, CGDirectDisplayID display)
         return -1;
     }
     period = CVDisplayLinkGetNominalOutputVideoRefreshPeriod(clock->link);
+    if (period.timeScale <= 0 || period.timeValue <= 0 ||
+        period.timeValue > UINT_MAX || (period.flags & kCVTimeIsIndefinite)) {
+        fprintf(stderr, "Display clock has no usable rational refresh period\n");
+        tr_display_clock_close(clock);
+        return -1;
+    }
+    clock->rate_num = period.timeScale;
+    clock->rate_den = (unsigned)period.timeValue;
     printf("display_clock_nominal_hz=%.6f numerator=%d denominator=%lld\n",
         period.timeValue ? (double)period.timeScale / period.timeValue : 0.0,
         period.timeScale, (long long)period.timeValue);
@@ -79,7 +88,32 @@ int tr_display_clock_open(tr_display_clock *clock, CGDirectDisplayID display)
     return 0;
 }
 
-int tr_display_clock_anchor(tr_display_clock *clock, unsigned fps,
+int tr_display_clock_next(tr_display_clock *clock, uint64_t minimum,
+                           unsigned phase_us, uint64_t *deadline)
+{
+    uint64_t ticks = (uint64_t)OSAtomicAdd64Barrier(0, &clock->output_ticks);
+    uint64_t anchor, phase = (uint64_t)phase_us * 1000;
+    if (!ticks) {
+        fprintf(stderr, "Display clock has no live host timestamp\n");
+        return -1;
+    }
+    anchor = tr_ticks_to_ns(ticks);
+    {
+        uint64_t now = tr_now_ns();
+        if (now > anchor && now - anchor > UINT64_C(250000000)) {
+            fprintf(stderr, "Display clock host timestamp is stale\n");
+            return -1;
+        }
+    }
+    if (anchor > UINT64_MAX - phase) {
+        fprintf(stderr, "Display phase overflow\n");
+        return -1;
+    }
+    return tr_pacing_next_ns(anchor + phase, minimum, clock->rate_num,
+                              clock->rate_den, deadline);
+}
+
+int tr_display_clock_anchor(tr_display_clock *clock,
                              unsigned phase_us, uint64_t *anchor)
 {
     uint64_t deadline = tr_now_ns() + 250000000, ticks;
@@ -94,8 +128,5 @@ int tr_display_clock_anchor(tr_display_clock *clock, unsigned fps,
         fprintf(stderr, "Display clock produced no host timestamps\n");
         return -1;
     }
-    *anchor = tr_ticks_to_ns(ticks) + (uint64_t)phase_us * 1000;
-    while (*anchor < tr_now_ns() + 5000000)
-        *anchor += UINT64_C(1000000000) / fps;
-    return 0;
+    return tr_display_clock_next(clock, tr_now_ns() + 5000000, phase_us, anchor);
 }

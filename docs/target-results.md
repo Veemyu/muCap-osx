@@ -95,6 +95,26 @@ No promotion yet: one-minute integer60 regression, repeated gameplay with
 the same scene/settings and a no-recorder frame-time baseline, and the
 long-run gates remain outstanding. The comparison series has ended.
 
+## Candidate gameplay minute and CPU follow-up
+
+The requested standalone `gl-blit linear automatic` minute was executed
+once by the designated recording agent. It fully decoded as1680x1050,
+3600 frames, exact60/1 CFR,60 seconds. Logs:3593 captures, seven cadence
+repeats, zero deadline/queue/age losses. Capture mean/p95 was1.962/2.146 ms,
+conversion3.478/3.593 ms, combined worker10.088/12.663 ms and buffered
+latency p95/p9939.823/48.425 ms.
+
+F3 samples remained about29-30 game FPS with title bar/Dock visible.
+The file's60-FPS cadence is not60-FPS gameplay; no improvement of the
+Automatic Beam Sync game cadence is demonstrated. The Beam Sync label is
+user-reported, not a getter verification. Sparse sampled frames do not
+establish tearing-free capture. No CPU candidate was enabled in this movie.
+
+Subsequent CPU-only tests, with no competing recording, validate an opt-in
+NASM VEX128 kernel and bounded exact-input caching. See
+[CPU results and toolchain limitations](cpu-optimization.md). No CPU/GPU
+experimental backend was promoted to default.
+
 ## Encoder and container
 
 Synthetic moving-gradient input, 180 frames, x264 ultrafast/baseline, two

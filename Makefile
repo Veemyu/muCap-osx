@@ -18,9 +18,26 @@ CFLAGS += -isysroot $(SDK)
 LDFLAGS += -isysroot $(SDK)
 endif
 SOURCES = src/main.c src/metrics.c src/capture.c src/gpu.c src/frontbuffer.c src/gl_capture.c
+X86_TARGET = $(filter i386 x86_64,$(ARCH))
+ifeq ($(ARCH),native)
+X86_TARGET = $(filter x86_64% i386%,$(shell $(CC) -dumpmachine))
+endif
+ifneq ($(X86_TARGET),)
+CPPFLAGS += -DTR_HAVE_VEX_CONVERT=1
+VEX_OBJECT = $(BUILD)/native-convert-vex.o $(BUILD)/native-convert-vex-row.o
+VEX_FORMAT = $(if $(filter i386%,$(X86_TARGET)),macho32,macho64)
+endif
 
 .PHONY: all test media scene monitor
 all: $(BUILD)/tinyrec-probe
+
+$(BUILD)/native-convert-vex.o: src/native_convert.c src/native_convert.h | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) \
+		-DTR_NATIVE_CONVERT_ENTRY=tr_native_i420_vex -DTR_NATIVE_CONVERT_VEX=1 \
+		-c src/native_convert.c -o "$@"
+
+$(BUILD)/native-convert-vex-row.o: src/native_convert_vex.asm | $(BUILD)
+	deps/tools/bin/nasm -f $(VEX_FORMAT) src/native_convert_vex.asm -o "$@"
 
 $(BUILD):
 	mkdir -p "$@"
@@ -42,6 +59,21 @@ PREFIX = deps/prefix/$(ARCH)
 MEDIA_LIBS = $(PREFIX)/lib/libx264.a $(PREFIX)/lib/libavformat.a \
 	$(PREFIX)/lib/libavcodec.a $(PREFIX)/lib/libswscale.a $(PREFIX)/lib/libavutil.a
 
+.PHONY: test-vex
+ifneq ($(X86_TARGET),)
+$(BUILD)/test-native-vex: tests/test_native_convert.c src/native_convert.c src/native_convert.h $(VEX_OBJECT) $(PREFIX)/lib/libavutil.a | $(BUILD)
+	$(CC) $(CPPFLAGS) -I$(PREFIX)/include $(CFLAGS) -DTR_TEST_VEX_CONVERT=1 \
+		tests/test_native_convert.c src/native_convert.c $(VEX_OBJECT) \
+		$(PREFIX)/lib/libavutil.a -lm -lpthread -o "$@"
+
+test-vex: $(BUILD)/test-native-vex
+	$(BUILD)/test-native-vex
+else
+test-vex:
+	@printf '%s\n' "VEX converter tests require an Intel target" >&2
+	@exit 2
+endif
+
 media: $(BUILD)/tinyrec-media-probe
 
 scene: $(BUILD)/motion-scene
@@ -56,6 +88,6 @@ $(BUILD)/motion-scene: probes/motion_scene.m src/metrics.c src/display_clock.c s
 	$(CC) $(CPPFLAGS) $(CFLAGS) probes/motion_scene.m src/metrics.c src/display_clock.c \
 		$(LDFLAGS) -framework Cocoa -o "$@"
 
-$(BUILD)/tinyrec-media-probe: src/media_probe.c src/metrics.c src/gl_capture.c src/native_convert.c src/display_clock.c src/display_clock.h src/native_convert.h src/gl_capture.h src/metrics.h $(MEDIA_LIBS) | $(BUILD)
+$(BUILD)/tinyrec-media-probe: src/media_probe.c src/metrics.c src/gl_capture.c src/native_convert.c src/display_clock.c src/display_clock.h src/native_convert.h src/gl_capture.h src/metrics.h $(MEDIA_LIBS) $(VEX_OBJECT) | $(BUILD)
 	$(CC) $(CPPFLAGS) -I$(PREFIX)/include $(CFLAGS) src/media_probe.c \
-		src/metrics.c src/gl_capture.c src/native_convert.c src/display_clock.c $(MEDIA_LIBS) $(LDFLAGS) -lm -lpthread -o "$@"
+		src/metrics.c src/gl_capture.c src/native_convert.c src/display_clock.c $(VEX_OBJECT) $(MEDIA_LIBS) $(LDFLAGS) -lm -lpthread -o "$@"

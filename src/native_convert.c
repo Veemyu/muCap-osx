@@ -1,11 +1,26 @@
 #include "native_convert.h"
 
+#ifndef TR_NATIVE_CONVERT_ENTRY
+#define TR_NATIVE_CONVERT_ENTRY tr_native_i420
+#endif
+
 #include <limits.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
-#if defined(__SSE2__)
+#if defined(__SSE2__) && !defined(TR_NATIVE_CONVERT_VEX)
 #include <emmintrin.h>
+#endif
+
+#if defined(TR_NATIVE_CONVERT_VEX)
+void tr_native_vex_row(const uint8_t *a, const uint8_t *b, uint8_t *ya, uint8_t *yb,
+                        uint8_t *u, uint8_t *v, unsigned width);
+
+static void clear_upper_state(void)
+{
+    /* Baseline-compiled wrapper; avoid the legacy compiler's AVX encoder. */
+    __asm__ volatile(".byte 0xc5, 0xf8, 0x77" ::: "memory");
+}
 #endif
 
 /* 14-bit BT.709 limited-range matrix; chroma is a centered 2x2 box average. */
@@ -32,7 +47,7 @@ static void scalar_block(const uint8_t *a, const uint8_t *b,
     *v = (uint8_t)(128 + signed_shift16(-660 * blue - 6536 * green + 7196 * red + 32768));
 }
 
-#if defined(__SSE2__)
+#if defined(__SSE2__) && !defined(TR_NATIVE_CONVERT_VEX)
 static __m128i adjacent_pairs(__m128i a, __m128i b)
 {
     a = _mm_add_epi32(a, _mm_shuffle_epi32(a, _MM_SHUFFLE(2, 3, 0, 1)));
@@ -92,12 +107,16 @@ static void simd8(const uint8_t *a, const uint8_t *b,
 }
 #endif
 
-int tr_native_i420(const uint8_t *bgra, int input_stride, unsigned width,
+int TR_NATIVE_CONVERT_ENTRY(const uint8_t *bgra, int input_stride, unsigned width,
                     unsigned height, uint8_t *planes[3], const int strides[3],
                     unsigned use_sse2)
 {
     unsigned y, x;
     int64_t magnitude = input_stride;
+#if defined(TR_NATIVE_CONVERT_VEX)
+    /* Clear upper state inherited from a caller before any legacy-library call. */
+    clear_upper_state();
+#endif
     if (magnitude < 0) magnitude = -magnitude;
     if (!bgra || !planes || !strides || !width || !height || (width & 1) ||
         (height & 1) || width > INT_MAX / 4 || magnitude < (int64_t)width * 4 ||
@@ -105,6 +124,9 @@ int tr_native_i420(const uint8_t *bgra, int input_stride, unsigned width,
         strides[0] < (int)width || strides[1] < (int)width / 2 ||
         strides[2] < (int)width / 2) {
         fprintf(stderr, "Invalid native BGRA/I420 geometry or strides\n");
+#if defined(TR_NATIVE_CONVERT_VEX)
+        clear_upper_state();
+#endif
         return -1;
     }
 #if !defined(__SSE2__)
@@ -118,7 +140,12 @@ int tr_native_i420(const uint8_t *bgra, int input_stride, unsigned width,
         uint8_t *u = planes[1] + (size_t)(y / 2) * strides[1];
         uint8_t *v = planes[2] + (size_t)(y / 2) * strides[2];
         x = 0;
-#if defined(__SSE2__)
+#if defined(TR_NATIVE_CONVERT_VEX)
+        if (use_sse2 && width >= 8) {
+            x = width & ~7U;
+            tr_native_vex_row(a, b, ya, yb, u, v, x);
+        }
+#elif defined(__SSE2__)
         if (use_sse2)
             for (; x + 8 <= width; x += 8)
                 simd8(a + x * 4, b + x * 4, ya + x, yb + x, u + x / 2, v + x / 2);
@@ -126,5 +153,8 @@ int tr_native_i420(const uint8_t *bgra, int input_stride, unsigned width,
         for (; x < width; x += 2)
             scalar_block(a + x * 4, b + x * 4, ya + x, yb + x, u + x / 2, v + x / 2);
     }
+#if defined(TR_NATIVE_CONVERT_VEX)
+    clear_upper_state();
+#endif
     return 0;
 }

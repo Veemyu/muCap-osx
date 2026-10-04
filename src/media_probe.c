@@ -1377,7 +1377,8 @@ int main(int argc, char **argv)
                     strcmp(argv[1], "raw") && strcmp(argv[1], "raw-encode"))) {
         fprintf(stderr, "Usage: tinyrec-media-probe encode|capture|raw|raw-encode "
                         "[--width N --height N --frames N --fps N --threads N] "
-                        "[--snapshot display|windows|gl|gl-texture|gl-pbo --paced 0|1 --pipeline 0|1 --timeout N] "
+                        "[--snapshot display|windows|gl|gl-texture|gl-pbo|gl-async|gl-triple|gl-fbo|gl-fbo-state|gl-blit] "
+                        "[--paced 0|1 --pipeline 0|1 --timeout N --cpu-copy row-flip|linear] "
                         "[--raw-format bgra|bgr24 --output NEW.mov|NEW.mp4]\n");
         return 2;
     }

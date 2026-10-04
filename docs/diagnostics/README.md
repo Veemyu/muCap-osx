@@ -26,8 +26,9 @@ fixed for paired backend comparisons, then restore the original selection
 manually. Do not substitute Force for an original Automatic or Disabled
 state. Do not change game settings or window size at the same time.
 
-First-round backend tests use manually selected Disable. Automatic is a
-separate follow-up comparison; Disable is **not** an automatic muCap setting.
+Initial diagnostic tests used manually selected Disable. After observing
+severe tearing, the user restored Automatic; subsequent comparisons hold
+Automatic fixed. Disable is **not** an automatic muCap setting.
 Scripts never click Quartz Debug controls or invoke private setters.
 Tearing is acceptable for diagnosis only, not a silently accepted normal
 recording feature. Keep the tool panel outside any analyzed gameplay ROI.
@@ -88,6 +89,43 @@ game cannot silently replace the counter source. A covered/invalid counter
 fails qualification; successful pipeline counts never override that failure.
 Keep recordings, screenshots, monitoring data and logs in private ignored
 artifacts; publish only non-sensitive summarized results.
+
+## Selectable backends and repeatable comparisons
+
+`gl-fbo` remains the reference. `gl-fbo-state` reuses constant GL draw state;
+`gl-blit` copies directly from the desktop frontbuffer into an owned FBO.
+`--cpu-copy linear` is a separate bottom-up CPU-copy/negative-stride
+conversion experiment. All are explicitly selected; unsupported blits
+fail rather than falling back.
+
+After syncing/building, from the modern host's Git checkout:
+
+```sh
+python3 scripts/compare_backends.py --name UNIQUE-AUTO-COMPARISON \
+  --beam-sync automatic --fps native --frames 600 --rounds 2
+```
+
+Only run this when the temporary floating animation window is acceptable.
+The supervisor runs comparisons serially, reverses variant order in alternate
+rounds, and retains failures in its JSON report. Native qualification requires
+consecutive visible IDs; integer60 allows repeats but rejects unobserved IDs.
+The Beam Sync option is a **user-reported label**, not a setting change.
+Options sidecars record the host Git revision/dirty state; logs record the
+target recorder binary's MD5. A host revision alone is not a compiled-binary
+identity. Source-clock/visibility failures must not be called capture success.
+
+For subsequent user-controlled gameplay comparisons with CPU telemetry:
+
+```sh
+python3 scripts/game_record.py UNIQUE-GAME-BASELINE --beam-sync automatic
+python3 scripts/game_record.py UNIQUE-GAME-BLIT --snapshot gl-blit \
+  --cpu-copy linear --beam-sync automatic
+```
+
+Run these separately in the same scene/settings and include a no-recorder
+baseline. Each recording is integer60 CFR,3600 frames. The standalone script
+on Snow Leopard also accepts optional positional backend, copy and Beam Sync
+label arguments; no arguments retain the original baseline.
 
 ## Primary sources
 

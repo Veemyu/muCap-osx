@@ -10,6 +10,7 @@ parser.add_argument("movie")
 parser.add_argument("--frames", type=int, required=True)
 parser.add_argument("--motion", action="store_true")
 parser.add_argument("--unique-motion", action="store_true")
+parser.add_argument("--complete-motion", action="store_true")
 args = parser.parse_args()
 
 metadata = json.loads(subprocess.check_output([
@@ -33,7 +34,7 @@ if average != rate or any(
     raise SystemExit("Nonconstant cadence or inconsistent frame rate")
 print(f"CFR: {len(timestamps)} frames, {rate}, {stream['width']}x{stream['height']}")
 
-if args.motion or args.unique_motion:
+if args.motion or args.unique_motion or args.complete_motion:
     decoded = subprocess.check_output([
         "ffmpeg", "-v", "error", "-i", args.movie, "-vf", "crop=480:32:0:60,format=gray",
         "-fps_mode", "passthrough", "-f", "rawvideo", "-",
@@ -64,3 +65,5 @@ if args.motion or args.unique_motion:
         raise SystemExit("Invalid or static visible scene counter")
     if args.unique_motion and (duplicates or jumps):
         raise SystemExit("Controlled native scene has repeated or missing visible frame IDs")
+    if args.complete_motion and jumps:
+        raise SystemExit("Controlled scene has unobserved visible frame IDs")

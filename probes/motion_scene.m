@@ -4,25 +4,30 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
 @interface MotionScene : NSView {
     uint64_t epoch;
     unsigned seconds, draws, skipped, lastFrame;
     double refresh;
+    unsigned staticScene;
 }
-- (id)initWithFrame:(NSRect)frame seconds:(unsigned)duration refresh:(double)rate;
+- (id)initWithFrame:(NSRect)frame seconds:(unsigned)duration refresh:(double)rate
+    static:(unsigned)still;
 - (void)tick:(NSTimer *)timer;
 @end
 
 @implementation MotionScene
 - (id)initWithFrame:(NSRect)frame seconds:(unsigned)duration refresh:(double)rate
+    static:(unsigned)still
 {
     self = [super initWithFrame:frame];
     if (self) {
         epoch = tr_now_ns();
         seconds = duration;
         refresh = rate;
+        staticScene = still;
         draws = skipped = lastFrame = 0;
     }
     return self;
@@ -46,7 +51,7 @@
 - (void)drawRect:(NSRect)dirty
 {
     NSRect bounds = [self bounds];
-    unsigned frame = (unsigned)((tr_now_ns() - epoch) / 1e9 * refresh);
+    unsigned frame = staticScene ? 0 : (unsigned)((tr_now_ns() - epoch) / 1e9 * refresh);
     unsigned i;
     (void)dirty;
     if (draws && frame > lastFrame + 1)
@@ -77,8 +82,9 @@ int main(int argc, char **argv)
     NSAutoreleasePool *pool;
     NSWindow *window;
     MotionScene *view;
-    if (argc > 2 || (argc == 2 && tr_parse_uint(argv[1], 5, 120, &duration))) {
-        fprintf(stderr, "Usage: motion-scene [5..120 seconds]\n");
+    if (argc > 3 || (argc >= 2 && tr_parse_uint(argv[1], 5, 120, &duration)) ||
+        (argc == 3 && strcmp(argv[2], "static"))) {
+        fprintf(stderr, "Usage: motion-scene [5..120 seconds [static]]\n");
         return 2;
     }
     setvbuf(stdout, NULL, _IOLBF, 0);
@@ -100,13 +106,14 @@ int main(int argc, char **argv)
     [window setLevel:NSFloatingWindowLevel];
     view = [[MotionScene alloc] initWithFrame:NSMakeRect(0, 0,
         [[NSScreen mainScreen] frame].size.width, [[NSScreen mainScreen] frame].size.height)
-        seconds:duration refresh:refresh];
+        seconds:duration refresh:refresh static:argc == 3];
     [window setContentView:view];
     [window makeKeyAndOrderFront:nil];
     [NSApp activateIgnoringOtherApps:YES];
-    printf("scene=quartz-cocoa-moving-window duration=%u refresh_hz=%.9f window_id=%ld pid=%ld "
-           "exclusive_display=0 counter_origin=16,64 cell=24 step=28 bits=16\n",
-           duration, refresh, (long)[window windowNumber], (long)getpid());
+    printf("scene=%s duration=%u refresh_hz=%.9f window_id=%ld pid=%ld "
+           "exclusive_display=0 counter_origin=16,64 cell=24 step=28 bits=16 static=%u\n",
+           argc == 3 ? "quartz-cocoa-static-window" : "quartz-cocoa-moving-window",
+           duration, refresh, (long)[window windowNumber], (long)getpid(), (unsigned)(argc == 3));
     [NSTimer scheduledTimerWithTimeInterval:1.0 / refresh target:view
         selector:@selector(tick:) userInfo:nil repeats:YES];
     [NSApp run];

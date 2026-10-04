@@ -94,6 +94,16 @@ limited to3600 output frames (60 seconds). Movies and logs are saved under
 Existing files are not overwritten; a same-second filename collision fails
 explicitly. The90-second watchdog is a failure ceiling, not the recording
 duration. No display/VSync settings are changed and no audio is captured.
+Optional comparison arguments preserve the same frame budget and timestamp
+suffix, for example:
+
+```sh
+sh ~/muCap-osx/scripts/record-1680x1050-60.sh gl-blit linear automatic
+```
+
+The final argument only labels the user-selected Beam Sync condition.
+For serial, repeatable controlled comparisons and gameplay telemetry with
+backend selection, see the [diagnostic README](docs/diagnostics/README.md).
 
 The CPU diagnostic recorder also starts after five seconds. Its telemetry samples once
 per second: logical-core busy percentages from Mach counters; total CPU,

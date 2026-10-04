@@ -153,7 +153,8 @@ CPU/core and GPU samplers are separate processes from capture. Each has a
 dedicated CSV writer thread and a bounded eight-row queue; samples are
 timestamped before publishing, not when written. Recorder queue timings
 are stored in preallocated memory and printed only after recording stops.
-No GPU/CPU sampling or diagnostic file writing is added to its capture loop.
+No GPU/process-CPU telemetry queries or diagnostic file writing are added
+to its capture loop; only bounded in-memory timing/counter updates remain.
 
 Both CSVs include absolute Mach-host nanoseconds, sample lateness and
 explicit missed-slot counts. Recorder logs provide the same host epoch.
@@ -174,6 +175,11 @@ Queue high-water, evictions, unavailable pool slots, stale-age drops,
 publish-to-dequeue delay and source age distinguish recorder backpressure
 from game/WindowServer synchronization. Keep monitoring identical in
 paired Short/Normal and no-recorder/recorder conditions.
+
+The raw IORegistry wait/count values are not cumulative counters to blindly
+differentiate: preserve their driver-sample semantics. Two independently
+started samplers need not have identical sampling phase; align by their
+recorded absolute host timestamps, not by CSV row number or arrival time.
 
 ## Primary sources
 

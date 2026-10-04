@@ -126,7 +126,7 @@ int main(int argc, char **argv)
         property = NULL;
         if (tr_csv_publish(&writer, &line)) goto cleanup;
     }
-    result = 0;
+    result = skipped ? 1 : 0;
 cleanup:
     if (property) CFRelease(property);
     if (writer_started && tr_csv_close(&writer)) result = 1;

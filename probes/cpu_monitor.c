@@ -142,7 +142,7 @@ int main(int argc, char **argv)
         if (tr_csv_publish(&writer, &line)) goto cleanup;
         memcpy(before, after, cores * CPU_STATE_MAX * sizeof(before[0]));
     }
-    result = 0;
+    result = skipped ? 1 : 0;
 cleanup:
     if (tr_csv_close(&writer)) result = 1;
     return result;

@@ -51,9 +51,13 @@ $(BUILD)/test-metrics: tests/test_metrics.c src/metrics.c src/metrics.h | $(BUIL
 $(BUILD)/test-native-convert: tests/test_native_convert.c src/native_convert.c src/native_convert.h | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) tests/test_native_convert.c src/native_convert.c -o "$@"
 
-test: $(BUILD)/test-metrics $(BUILD)/test-native-convert
+$(BUILD)/test-diagnostic-csv: tests/test_diagnostic_csv.c src/diagnostic_csv.c src/diagnostic_csv.h | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) tests/test_diagnostic_csv.c src/diagnostic_csv.c -o "$@"
+
+test: $(BUILD)/test-metrics $(BUILD)/test-native-convert $(BUILD)/test-diagnostic-csv
 	$(BUILD)/test-metrics
 	$(BUILD)/test-native-convert
+	$(BUILD)/test-diagnostic-csv
 
 PREFIX = deps/prefix/$(ARCH)
 MEDIA_LIBS = $(PREFIX)/lib/libx264.a $(PREFIX)/lib/libavformat.a \

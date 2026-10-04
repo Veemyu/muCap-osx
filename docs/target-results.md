@@ -142,6 +142,69 @@ The display/capture clock is still59.883252818 Hz, so exact integer60
 output necessarily retains the seven counted cadence repeats; no claim
 of3600 unique physical presentations or tearing-free capture is made.
 
+## Normal CPU/GPU/queue diagnostic pass
+
+The user identified the earlier mixed-distance clip as Tiny/Far/Normal
+transitions followed by Short, stable near60 FPS after about32 seconds.
+It must not be averaged as a single fixed-setting performance profile.
+
+For the next authorized Normal run, a15-second no-recorder CPU/GPU baseline
+preceded one minute of `gl-blit linear automatic native-vex`. The minute
+fully decoded with3600 integer60 CFR frames,3593 acquisitions, seven
+cadence repeats and zero recorder losses; F3 samples show30 game FPS.
+Separate no-recorder screenshots before/after show60 FPS, but scene,
+weather and time-of-day evolve, so these are not exact repeated-frame A/Bs.
+
+| Measurement | No-recorder baseline | Recording |
+| --- | --- | --- |
+| Active Java CPU,100%=one logical core | 49.0% | 35.0% |
+| Recorder CPU | absent | 118.3% |
+| WindowServer CPU, stock top | 5.48% | 3.48% |
+| Aggregate mean logical-core busy | 0.63 core-equivalents | 1.71 core-equivalents |
+| Active Java RSS | 1074.4 MiB | 1074.7 MiB |
+| Recorder RSS | absent | 85.3 MiB |
+| Radeon free VRAM, raw registry | 99.3 MiB | 90.1 MiB |
+| Texture page-out bytes per driver sample | 0 | 0 |
+
+No general CPU saturation or obvious VRAM exhaustion is shown. CPU readings
+cannot exclude short single-thread/cache-contention stalls or attribute a
+process to a particular logical core.
+
+Recorder queue high-water reached2, but no evictions, unavailable pool
+slots or stale-age drops occurred. Publish-to-dequeue wait p50/p95/p99 was
+0.021/0.062/3.231 ms; source age at dequeue p95 was18.940 ms, including
+the existing asynchronous PBO stage. Conversion mean2.848 ms; buffered
+output latency p9534.052 ms. This does not look like persistent encoder
+backpressure causing the30-FPS game cadence.
+
+GPU registry samples expose driver-wide wait/transfer/memory counters,
+not reliable per-process GPU utilization. Hardware-wait raw means were
+108.3 million versus82.7 million in the driver's sample units. The driver's
+sample period and competing Driver Monitor reads are not independently
+established: do not turn those values into utilization percentages or infer
+that GPU contention necessarily decreased. Submit/read stamps changed on
+every collected interval, so the values are not a frozen registry snapshot.
+
+CPU/GPU collectors returned15 baseline and60 recording samples, no missed
+slots, overruns or error logs. Maximum sample lateness was0.199 ms CPU and
+1.163 ms GPU; recording sampling-phase offset averaged2.40 ms, maximum2.87.
+Mach host timestamps preserve alignment independently of writer delay.
+CSV writing uses separate bounded writer threads; no live diagnostic I/O
+was placed in the recorder capture loop. WindowServer's libproc task-info
+is denied and was measured with unprivileged stock top instead.
+
+Short unprivileged stack samples support further GL synchronization research:
+Minecraft's render thread often sits in `glFinish -> ATI driver -> IOKit ->
+mach_msg_trap`. There were60/179 such samples without capture and77/178
+during a brief no-file capture. These small, different-scene samples are
+not a precise frame-time or causal proof. The recorder capture thread spent
+168/192 sampled stacks in deadline waiting. No private API, priority or
+global Beam Sync change was made.
+
+Next discriminating work: matched-scene capture-only versus encode-only
+ablation, followed by public display-phase/context-refresh experiments
+while preserving live image checks. No automatic default promotion.
+
 ## Encoder and container
 
 Synthetic moving-gradient input, 180 frames, x264 ultrafast/baseline, two

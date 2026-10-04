@@ -44,8 +44,18 @@ typedef struct {
     unsigned capture_num, capture_den;
     unsigned refresh_drawable;
     unsigned linear_copy;
+    unsigned cpu_pattern;
+    int cpu_flags;
     CGWindowID window;
 } media_options;
+
+enum { CONVERT_SWS, CONVERT_NATIVE, CONVERT_VEX, CONVERT_CACHE, CONVERT_VEX_CACHE };
+
+static unsigned converter_uses_cache(const media_options *options)
+{
+    return options->native_convert == CONVERT_CACHE ||
+           options->native_convert == CONVERT_VEX_CACHE;
+}
 
 static AVRational frame_timebase(const media_options *options)
 {
@@ -489,9 +499,14 @@ static int convert_bgra(x264_picture_t *picture, const media_options *options,
             fprintf(stderr, "Native converter is a native-resolution backend; no scaler\n");
             return -1;
         }
+#if defined(TR_HAVE_VEX_CONVERT)
+        if (options->native_convert == CONVERT_VEX || options->native_convert == CONVERT_VEX_CACHE)
+            return tr_native_i420_vex(pixels, input_stride, width, height,
+                                      picture->img.plane, picture->img.i_stride, 1);
+#endif
         return tr_native_i420(pixels, input_stride, width, height, picture->img.plane,
                                picture->img.i_stride,
-                               !!(av_get_cpu_flags() & AV_CPU_FLAG_SSE2));
+                               !!(options->cpu_flags & AV_CPU_FLAG_SSE2));
     }
     fit_width = options->width;
     fit_height = (unsigned)((uint64_t)height * fit_width / width) & ~1U;
@@ -694,6 +709,7 @@ typedef struct {
     pthread_cond_t ready;
     unsigned dropped, encoded, converted;
     unsigned repeated, source_used, cadence_skips;
+    unsigned conversion_cache_hits;
     int last_raw;
     uint64_t start_ns, last_source_ns;
     uint8_t *raw_payload;
@@ -765,6 +781,16 @@ static void pipeline_release(pipeline *p, int index)
     thread_check(pthread_mutex_unlock(&p->mutex), "Frame release unlock");
 }
 
+static void pipeline_hold(pipeline *p, int index)
+{
+    if (p->last_raw >= 0)
+        pipeline_release(p, p->last_raw);
+    p->last_raw = index;
+    thread_check(pthread_mutex_lock(&p->mutex), "Held frame lock");
+    p->state[index] = FRAME_HELD;
+    thread_check(pthread_mutex_unlock(&p->mutex), "Held frame unlock");
+}
+
 static void *pipeline_encoder(void *opaque)
 {
     pipeline *p = opaque;
@@ -818,28 +844,31 @@ static void *pipeline_encoder(void *opaque)
                 pipeline_fail(p, "CFR raw packing failed");
                 return NULL;
             }
-            if (p->last_raw >= 0)
-                pipeline_release(p, p->last_raw);
-            p->last_raw = index;
-            thread_check(pthread_mutex_lock(&p->mutex), "CFR held frame lock");
-            p->state[index] = FRAME_HELD;
-            thread_check(pthread_mutex_unlock(&p->mutex), "CFR held frame unlock");
+            pipeline_hold(p, index);
         } else {
             uint64_t convert_begin = tr_now_ns();
             const uint8_t *pixels = p->raw_pixels[index];
             int stride = p->capture_width * 4;
+            unsigned reused = converter_uses_cache(p->options) &&
+                p->last_raw >= 0 &&
+                !memcmp(p->raw_pixels[index], p->raw_pixels[p->last_raw],
+                         (size_t)p->capture_width * p->capture_height * 4);
             if (p->options->linear_copy) {
                 pixels += (size_t)(p->capture_height - 1) * stride;
                 stride = -stride;
             }
-            if (convert_bgra(&p->encode_picture, p->options, pixels,
+            if (!reused && convert_bgra(&p->encode_picture, p->options, pixels,
                               p->capture_width, p->capture_height,
                               stride, &p->encode_scale)) {
                 pipeline_fail(p, "Encoder-worker BGRA conversion failed");
                 return NULL;
             }
+            p->conversion_cache_hits += reused;
             p->convert_time[p->converted++] = (tr_now_ns() - convert_begin) / 1e6;
-            pipeline_release(p, index);
+            if (converter_uses_cache(p->options))
+                pipeline_hold(p, index);
+            else
+                pipeline_release(p, index);
         }
         p->last_source_ns = source_time;
         have_image = 1;
@@ -990,6 +1019,15 @@ static int run_pipeline(x264_t *encoder, const media_options *options)
            !options->path, options->fps, options->width, options->height,
            options->raw ? (options->bgr24 ? "bgr24" : "bgra") : "i420",
            options->linear_copy ? "linear-bottom-up" : "row-flip");
+    printf("convert_backend=%s conversion_cache=exact-bgra-comparison cache_enabled=%u "
+           "extra_bgra_buffers=0 held_input_slots=%u\n",
+           options->raw ? (options->bgr24 ? "raw-bgr24" : "raw-bgra") :
+           options->native_convert == CONVERT_VEX_CACHE ? "native-vex-cache" :
+           options->native_convert == CONVERT_VEX ? "native-vex" :
+           options->native_convert == CONVERT_CACHE ? "native-cache" :
+           options->native_convert ? "native" : "sws",
+           converter_uses_cache(options),
+           converter_uses_cache(options) || options->raw);
     printf("capture_rate_num=%u capture_rate_den=%u capture_fps=%.9f "
            "capture_slots=%u output_slots=%u\n",
            options->capture_num, options->capture_den,
@@ -1163,6 +1201,9 @@ static int run_pipeline(x264_t *encoder, const media_options *options)
     printf("cfr_source_frames_used=%u cfr_repeated_frames=%u "
            "cfr_cadence_skips=%u repeats_do_not_prove_capture_success=1\n",
            p.source_used, p.repeated, p.cadence_skips);
+    printf("conversion_cache_hits=%u conversion_source_frames=%u "
+           "cache_hits_are_not_cfr_cadence_repeats=1\n",
+           p.conversion_cache_hits, p.converted);
     if (capture.gl.reads)
         printf("gl_geometry_check_mean_ms=%.3f gl_transfer_mean_ms=%.3f reads=%llu\n",
                capture.gl.geometry_ns / 1e6 / capture.gl.reads,
@@ -1365,23 +1406,126 @@ cleanup:
     return result;
 }
 
+static int pictures_equal(const x264_picture_t *a, const x264_picture_t *b,
+                          unsigned width, unsigned height)
+{
+    unsigned plane, y;
+    for (plane = 0; plane < 3; ++plane) {
+        unsigned divisor = plane ? 2 : 1;
+        for (y = 0; y < height / divisor; ++y)
+            if (memcmp(a->img.plane[plane] + (size_t)y * a->img.i_stride[plane],
+                       b->img.plane[plane] + (size_t)y * b->img.i_stride[plane],
+                       width / divisor))
+                return 0;
+    }
+    return 1;
+}
+
+static int run_convert_bench(const media_options *options)
+{
+    uint8_t *frames[FRAME_POOL_SIZE] = {NULL};
+    x264_picture_t output, reference;
+    struct SwsContext *scale = NULL;
+    double *samples = calloc(options->frames, sizeof(double));
+    size_t bytes = (size_t)options->width * options->height * 4, pixel;
+    unsigned i, frame, last = 0, output_allocated = 0, reference_allocated = 0;
+    unsigned cache_hits = 0;
+    const uint8_t *previous = NULL;
+    uint64_t start, end;
+    int result = -1;
+    if (!samples || picture_alloc(&output, options->width, options->height)) {
+        fprintf(stderr, "Cannot allocate CPU converter benchmark\n");
+        goto cleanup;
+    }
+    output_allocated = 1;
+    if (picture_alloc(&reference, options->width, options->height)) {
+        fprintf(stderr, "Cannot allocate converter reference\n");
+        goto cleanup;
+    }
+    reference_allocated = 1;
+    for (i = 0; i < FRAME_POOL_SIZE; ++i) {
+        unsigned seed = options->cpu_pattern == 2 ? 0 :
+                        options->cpu_pattern == 1 ? i / 2 : i;
+        frames[i] = av_malloc(bytes);
+        if (!frames[i]) {
+            fprintf(stderr, "Cannot allocate bounded converter input pool\n");
+            goto cleanup;
+        }
+        for (pixel = 0; pixel < bytes; pixel += 4) {
+            frames[i][pixel] = (uint8_t)(pixel * 73 + seed * 41);
+            frames[i][pixel + 1] = (uint8_t)(pixel / 17 + seed * 53);
+            frames[i][pixel + 2] = (uint8_t)(pixel / 31 + seed * 67);
+            frames[i][pixel + 3] = 255;
+        }
+        if (tr_native_i420(frames[i], options->width * 4, options->width,
+                            options->height, reference.img.plane, reference.img.i_stride, 0) ||
+            convert_bgra(&output, options, frames[i], options->width, options->height,
+                          options->width * 4, &scale) ||
+            !pictures_equal(&output, &reference, options->width, options->height)) {
+            fprintf(stderr, "CPU converter failed scalar-reference equality\n");
+            goto cleanup;
+        }
+    }
+    start = tr_now_ns();
+    for (frame = 0; frame < options->frames; ++frame) {
+        uint64_t begin = tr_now_ns();
+        last = frame % (options->cpu_pattern == 1 ? 4 : FRAME_POOL_SIZE);
+        unsigned reused = converter_uses_cache(options) && previous &&
+                          !memcmp(frames[last], previous, bytes);
+        if (!reused && convert_bgra(&output, options, frames[last], options->width, options->height,
+                          options->width * 4, &scale))
+            goto cleanup;
+        cache_hits += reused;
+        previous = frames[last];
+        samples[frame] = (tr_now_ns() - begin) / 1e6;
+    }
+    end = tr_now_ns();
+    if (tr_native_i420(frames[last], options->width * 4, options->width, options->height,
+                        reference.img.plane, reference.img.i_stride, 0) ||
+        !pictures_equal(&output, &reference, options->width, options->height)) {
+        fprintf(stderr, "Timed CPU converter output failed reference equality\n");
+        goto cleanup;
+    }
+    printf("cpu_benchmark=converter-only video_output=0 input_pool=%u input_bytes=%llu "
+           "pattern=%s scalar_reference_equal=1 cpu_flags=0x%x cache_hits=%u\n",
+           FRAME_POOL_SIZE, (unsigned long long)(bytes * FRAME_POOL_SIZE),
+           options->cpu_pattern == 2 ? "static" : options->cpu_pattern == 1 ?
+           "repeat-pairs" : "moving", options->cpu_flags, cache_hits);
+    tr_report(options->native_convert == CONVERT_VEX_CACHE ? "native-vex-cache-convert" :
+              options->native_convert == CONVERT_CACHE ? "native-cache-convert" :
+              options->native_convert == CONVERT_VEX ? "native-vex-convert" :
+              "native-sse2-convert", samples, options->frames, end - start);
+    result = 0;
+cleanup:
+    for (i = 0; i < FRAME_POOL_SIZE; ++i)
+        av_free(frames[i]);
+    if (scale) sws_freeContext(scale);
+    if (reference_allocated) picture_free(&reference);
+    if (output_allocated) picture_free(&output);
+    free(samples);
+    return result;
+}
+
 int main(int argc, char **argv)
 {
     media_options options = {
         .width = 1280, .height = 720, .frames = 120, .fps = 30,
         .threads = 2, .timeout = 30, .refresh_drawable = 1
     };
-    int i;
+    int i, cpu_bench;
     setvbuf(stdout, NULL, _IOLBF, 0);
     if (argc < 2 || (strcmp(argv[1], "encode") && strcmp(argv[1], "capture") &&
-                    strcmp(argv[1], "raw") && strcmp(argv[1], "raw-encode"))) {
-        fprintf(stderr, "Usage: tinyrec-media-probe encode|capture|raw|raw-encode "
+                    strcmp(argv[1], "raw") && strcmp(argv[1], "raw-encode") &&
+                    strcmp(argv[1], "convert-bench"))) {
+        fprintf(stderr, "Usage: tinyrec-media-probe encode|capture|raw|raw-encode|convert-bench "
                         "[--width N --height N --frames N --fps N --threads N] "
                         "[--snapshot display|windows|gl|gl-texture|gl-pbo|gl-async|gl-triple|gl-fbo|gl-fbo-state|gl-blit] "
                         "[--paced 0|1 --pipeline 0|1 --timeout N --cpu-copy row-flip|linear] "
                         "[--raw-format bgra|bgr24 --output NEW.mov|NEW.mp4]\n");
         return 2;
     }
+    cpu_bench = !strcmp(argv[1], "convert-bench");
+    if (cpu_bench) options.native_convert = CONVERT_NATIVE;
     options.raw = !strcmp(argv[1], "raw") || !strcmp(argv[1], "raw-encode");
     options.capture = !strcmp(argv[1], "capture") || !strcmp(argv[1], "raw");
     if (options.raw && options.capture) {
@@ -1392,6 +1536,12 @@ int main(int argc, char **argv)
         unsigned *value = NULL, minimum = 16, maximum = 4096;
         if (i + 1 == argc) {
             fprintf(stderr, "Missing value for %s\n", argv[i]);
+            return 2;
+        }
+        if (cpu_bench && strcmp(argv[i], "--width") && strcmp(argv[i], "--height") &&
+            strcmp(argv[i], "--frames") && strcmp(argv[i], "--timeout") &&
+            strcmp(argv[i], "--convert") && strcmp(argv[i], "--cpu-pattern")) {
+            fprintf(stderr, "Option not supported by CPU-only benchmark: %s\n", argv[i]);
             return 2;
         }
         if (!strcmp(argv[i], "--width")) value = &options.width;
@@ -1420,11 +1570,26 @@ int main(int argc, char **argv)
             value = &options.refresh_drawable; minimum = 0; maximum = 1;
         } else if (!strcmp(argv[i], "--convert")) {
             if (options.raw ||
-                (strcmp(argv[i + 1], "sws") && strcmp(argv[i + 1], "native"))) {
-                fprintf(stderr, "Conversion must be sws or native in an H.264 probe\n");
+                (strcmp(argv[i + 1], "sws") && strcmp(argv[i + 1], "native") &&
+                 strcmp(argv[i + 1], "native-vex") && strcmp(argv[i + 1], "native-cache") &&
+                 strcmp(argv[i + 1], "native-vex-cache"))) {
+                fprintf(stderr, "Conversion must be sws, native, native-vex, native-cache or native-vex-cache in an H.264 probe\n");
                 return 2;
             }
-            options.native_convert = !strcmp(argv[i + 1], "native");
+            options.native_convert = !strcmp(argv[i + 1], "native-vex-cache") ? CONVERT_VEX_CACHE :
+                                     !strcmp(argv[i + 1], "native-cache") ? CONVERT_CACHE :
+                                     !strcmp(argv[i + 1], "native-vex") ? CONVERT_VEX :
+                                     !strcmp(argv[i + 1], "native") ? CONVERT_NATIVE : CONVERT_SWS;
+            continue;
+        } else if (!strcmp(argv[i], "--cpu-pattern")) {
+            if (!cpu_bench ||
+                (strcmp(argv[i + 1], "moving") && strcmp(argv[i + 1], "repeat") &&
+                 strcmp(argv[i + 1], "static"))) {
+                fprintf(stderr, "CPU pattern requires convert-bench and moving, repeat or static\n");
+                return 2;
+            }
+            options.cpu_pattern = !strcmp(argv[i + 1], "static") ? 2 :
+                                  !strcmp(argv[i + 1], "repeat") ? 1 : 0;
             continue;
         } else if (!strcmp(argv[i], "--pbo-order")) {
             if (strcmp(argv[i + 1], "map-first") && strcmp(argv[i + 1], "submit-first")) {
@@ -1496,6 +1661,30 @@ int main(int argc, char **argv)
         fprintf(stderr, "I420 requires even output dimensions\n");
         return 2;
     }
+    options.cpu_flags = av_get_cpu_flags();
+    if (options.native_convert == CONVERT_VEX || options.native_convert == CONVERT_VEX_CACHE) {
+#if defined(TR_HAVE_VEX_CONVERT)
+        if (!(options.cpu_flags & AV_CPU_FLAG_AVX)) {
+            fprintf(stderr, "native-vex requires runtime CPU and OS AVX support\n");
+            return 2;
+        }
+#else
+        fprintf(stderr, "native-vex was not built for this architecture\n");
+        return 2;
+#endif
+    }
+    if (cpu_bench) {
+        if (!options.native_convert) {
+            fprintf(stderr, "CPU reference benchmark requires a native converter\n");
+            return 2;
+        }
+        if (tr_watchdog_start(options.timeout)) return 1;
+        return run_convert_bench(&options) ? 1 : 0;
+    }
+    if (converter_uses_cache(&options) && (!options.capture || !options.pipeline)) {
+        fprintf(stderr, "Cached conversion requires pipeline capture or convert-bench\n");
+        return 2;
+    }
     if (options.linear_copy &&
         (!options.capture || !options.pipeline || options.raw ||
          (options.snapshot != SNAP_GL_PBO && options.snapshot != SNAP_GL_FBO &&
@@ -1548,7 +1737,7 @@ int main(int argc, char **argv)
     if (tr_watchdog_start(options.timeout))
         return 1;
     {
-        int cpu = av_get_cpu_flags();
+        int cpu = options.cpu_flags;
         printf("cpu_dispatch=runtime flags=0x%x sse2=%d ssse3=%d avx_os_usable=%d\n",
                cpu, !!(cpu & AV_CPU_FLAG_SSE2), !!(cpu & AV_CPU_FLAG_SSSE3),
                !!(cpu & AV_CPU_FLAG_AVX));

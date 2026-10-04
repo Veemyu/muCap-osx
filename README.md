@@ -33,6 +33,8 @@ switching**. Audio and a UI are not implemented yet.
 
 For Quartz Debug Beam Sync controls, OpenGL Driver Monitor setup and
 benchmark interpretation, see [graphics diagnostics](docs/diagnostics/README.md).
+For opt-in AVX1 conversion, upper-state cleanup and bounded input caching,
+see [CPU experiments](docs/cpu-optimization.md). The default remains unchanged.
 
 ## Build and run
 

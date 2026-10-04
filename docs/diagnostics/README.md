@@ -132,6 +132,10 @@ Run these separately in the same scene/settings and include a no-recorder
 baseline. Each recording is integer60 CFR,3600 frames. The standalone script
 on Snow Leopard also accepts optional positional backend, copy and Beam Sync
 label arguments; no arguments retain the original baseline.
+An optional fourth standalone argument, or the host supervisors' `--convert`,
+selects the [CPU conversion/cache experiments](../cpu-optimization.md).
+It never changes the frame budget or Beam Sync. CPU-only `convert-bench`
+does not open the rainbow window.
 
 ## Primary sources
 

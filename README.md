@@ -207,6 +207,11 @@ the reference; no default changes or gameplay improvement are implied.
 `--snapshot gl-blit` is a separate direct frontbuffer-to-FBO experiment,
 requiring `GL_EXT_framebuffer_blit`. Unsupported or failed blits report an
 error, never a silently selected fallback backend.
+`--cpu-copy linear` preserves bottom-up rows during the PBO-to-owned-CPU
+copy and corrects orientation through negative-stride conversion on the
+encoder worker. It uses a contiguous copy only for tightly packed buffers;
+padding uses row copies. The default is `--cpu-copy row-flip`. Linear mode
+requires pipeline H.264 PBO/FBO capture; it is not a zero-copy claim.
 `gl-pbo`, `gl-async` and `gl-triple` retain comparative transfer experiments;
 not every theoretical asynchronous path is fast on this driver.
 The GL paths remain experimental until exclusive-fullscreen gameplay, renderer

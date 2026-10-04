@@ -43,6 +43,7 @@ typedef struct {
     unsigned rate_num, rate_den, native_rate;
     unsigned capture_num, capture_den;
     unsigned refresh_drawable;
+    unsigned linear_copy;
     CGWindowID window;
 } media_options;
 
@@ -825,9 +826,15 @@ static void *pipeline_encoder(void *opaque)
             thread_check(pthread_mutex_unlock(&p->mutex), "CFR held frame unlock");
         } else {
             uint64_t convert_begin = tr_now_ns();
-            if (convert_bgra(&p->encode_picture, p->options, p->raw_pixels[index],
+            const uint8_t *pixels = p->raw_pixels[index];
+            int stride = p->capture_width * 4;
+            if (p->options->linear_copy) {
+                pixels += (size_t)(p->capture_height - 1) * stride;
+                stride = -stride;
+            }
+            if (convert_bgra(&p->encode_picture, p->options, pixels,
                               p->capture_width, p->capture_height,
-                              p->capture_width * 4, &p->encode_scale)) {
+                              stride, &p->encode_scale)) {
                 pipeline_fail(p, "Encoder-worker BGRA conversion failed");
                 return NULL;
             }
@@ -976,12 +983,13 @@ static int run_pipeline(x264_t *encoder, const media_options *options)
     printf("pipeline=%s frames_in_pool=%u "
            "queue_limit=2 queue_policy=fifo preprocess_worker=%s "
            "output_timing=cfr output_discarded=%d "
-           "production_recorder=0 nominal_fps=%u size=%ux%u storage_format=%s\n",
+           "production_recorder=0 nominal_fps=%u size=%ux%u storage_format=%s cpu_copy=%s\n",
            options->raw ? "raw-capture-writer-prototype" : "capture-encoder-prototype",
            FRAME_POOL_SIZE,
            options->raw ? "writer" : "encoder",
            !options->path, options->fps, options->width, options->height,
-           options->raw ? (options->bgr24 ? "bgr24" : "bgra") : "i420");
+           options->raw ? (options->bgr24 ? "bgr24" : "bgra") : "i420",
+           options->linear_copy ? "linear-bottom-up" : "row-flip");
     printf("capture_rate_num=%u capture_rate_den=%u capture_fps=%.9f "
            "capture_slots=%u output_slots=%u\n",
            options->capture_num, options->capture_den,
@@ -1071,12 +1079,14 @@ static int run_pipeline(x264_t *encoder, const media_options *options)
             gl_stage_totals(&capture.gl, before);
             if (options->pbo_map_first)
                 failed = tr_gl_capture_take(&capture.gl, pending_slot, p.raw_pixels[index],
-                                            p.capture_width * 4, 1, &source_time) ||
+                                            p.capture_width * 4, !options->linear_copy,
+                                            &source_time) ||
                          tr_gl_capture_submit(&capture.gl, next, tr_now_ns());
             else
                 failed = tr_gl_capture_submit(&capture.gl, next, begin) ||
                          tr_gl_capture_take(&capture.gl, pending_slot, p.raw_pixels[index],
-                                             p.capture_width * 4, 1, &source_time);
+                                             p.capture_width * 4, !options->linear_copy,
+                                             &source_time);
             if (failed) {
                 pipeline_fail(&p, "Asynchronous capture failed");
                 break;
@@ -1422,6 +1432,13 @@ int main(int argc, char **argv)
             }
             options.pbo_map_first = !strcmp(argv[i + 1], "map-first");
             continue;
+        } else if (!strcmp(argv[i], "--cpu-copy")) {
+            if (strcmp(argv[i + 1], "row-flip") && strcmp(argv[i + 1], "linear")) {
+                fprintf(stderr, "CPU copy must be row-flip or linear\n");
+                return 2;
+            }
+            options.linear_copy = !strcmp(argv[i + 1], "linear");
+            continue;
         } else if (!strcmp(argv[i], "--clock")) {
             if (strcmp(argv[i + 1], "host") && strcmp(argv[i + 1], "display")) {
                 fprintf(stderr, "Clock must be host or display\n");
@@ -1476,6 +1493,13 @@ int main(int argc, char **argv)
     }
     if ((options.width & 1) || (options.height & 1)) {
         fprintf(stderr, "I420 requires even output dimensions\n");
+        return 2;
+    }
+    if (options.linear_copy &&
+        (!options.capture || !options.pipeline || options.raw ||
+         (options.snapshot != SNAP_GL_PBO && options.snapshot != SNAP_GL_FBO &&
+          options.snapshot != SNAP_GL_FBO_STATE && options.snapshot != SNAP_GL_BLIT))) {
+        fprintf(stderr, "Linear CPU copy requires pipeline H.264 PBO/FBO capture\n");
         return 2;
     }
     options.rate_num = options.fps;

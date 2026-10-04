@@ -424,11 +424,15 @@ int tr_gl_capture_take(tr_gl_capture *capture, unsigned slot, uint8_t *destinati
     }
     mapped_at = tr_now_ns();
     capture->map_ns += mapped_at - begin;
-    for (y = 0; destination && y < capture->height; ++y) {
-        size_t source_y = top_down ? capture->height - 1 - y : y;
-        memcpy(destination + y * stride, mapped + source_y * capture->stride,
-               capture->width * 4);
-    }
+    if (destination && !top_down && stride == capture->stride &&
+        stride == capture->width * 4)
+        memcpy(destination, mapped, stride * capture->height);
+    else
+        for (y = 0; destination && y < capture->height; ++y) {
+            size_t source_y = top_down ? capture->height - 1 - y : y;
+            memcpy(destination + y * stride, mapped + source_y * capture->stride,
+                   capture->width * 4);
+        }
     copied_at = tr_now_ns();
     capture->copy_ns += copied_at - mapped_at;
     valid = pbo ? glUnmapBuffer(GL_PIXEL_PACK_BUFFER) : GL_TRUE;

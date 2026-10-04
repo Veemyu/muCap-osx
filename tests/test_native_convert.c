@@ -7,6 +7,7 @@
 int main(void)
 {
     uint8_t source[8192], scalar[3][2048], vector[3][2048];
+    uint8_t top_down[8192], oriented[3][2048];
     unsigned widths[] = {2, 4, 6, 8, 10, 14, 16, 18, 30, 32, 34, 48};
     unsigned i, x, y, reverse, plane;
     for (i = 0; i < sizeof(source); ++i)
@@ -28,6 +29,19 @@ int main(void)
             assert(!tr_native_i420(input, reverse ? -(int)step : (int)step,
                                    width, height, v, strides, 1));
             assert(!memcmp(scalar, vector, sizeof(scalar)));
+            if (reverse) {
+                uint8_t *output[3];
+                memset(top_down, 0xA5, sizeof(top_down));
+                memset(oriented, 0xA5, sizeof(oriented));
+                for (y = 0; y < height; ++y)
+                    memcpy(top_down + 1 + y * step,
+                           source + 1 + (height - 1 - y) * step, width * 4);
+                for (plane = 0; plane < 3; ++plane)
+                    output[plane] = oriented[plane] + 1;
+                assert(!tr_native_i420(top_down + 1, step, width, height,
+                                       output, strides, 1));
+                assert(!memcmp(scalar, oriented, sizeof(scalar)));
+            }
             for (plane = 0; plane < 3; ++plane)
                 for (y = 0; y < height / (plane ? 2 : 1); ++y)
                     for (x = 0; x < width / (plane ? 2 : 1); ++x) {

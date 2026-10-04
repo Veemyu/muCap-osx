@@ -227,6 +227,50 @@ Relevant saved graphics preferences were read without modification:
 Smooth FPS is therefore a concrete manual-setting ablation candidate,
 consistent with the glFinish stacks but not yet proven to cause them.
 
+## User-configured F11 fullscreen, Smooth FPS off
+
+The next authorized run kept Normal but used F11 fullscreen, Smooth FPS off
+and the user's OptiFine VSync/60 setting, with the same recorder
+`gl-blit/linear/native-vex` flags. This changes two presentation conditions
+from the earlier windowed/Smooth-FPS-on case, so it is not an isolated
+setting A/B.
+
+Full decode/CFR passed:3600 integer60 frames,3593 acquisitions, seven
+cadence repeats, zero deadline/queue/age losses. The visible F3 samples
+at5/55 seconds show57/58 FPS, not the former30 plateau; intermediate HUD
+was hidden and does not supply continuous FPS evidence. No tearing-free
+or every-source-frame-unique guarantee follows from sparse samples.
+The public `CGDisplayIsCaptured` query afterwards reportedtrue while the
+game's fullscreen state remained active; this is more than simply claiming
+"maximized", but does not identify every compositor/scanout detail.
+
+WindowServer stocktop mean was0.00% baseline and0.007% recording, versus
+5.48/3.48% in the earlier windowed test. JavaCPU was43.85/49.11% of one
+logical core; recorder146.32%. Aggregate recording core usage was about
+2.12 core-equivalents, without overall saturation. Free RadeonVRAM
+averaged150.7/148.1 MiB. Recording texture page-outs werezero; baseline
+had one small196608-byte event.
+
+Capture/convert/worker means were2.330/2.875/10.849 ms; buffered output
+latency p95/p9942.257/48.616 ms. Queue p95/p996.152/12.778 ms increased,
+but high-water stayed2 with no evictions or stale-age drops. PBO map-wait
+p95 was4.171 ms, reflecting more occasional transfer/driver waiting than
+the earlier30-FPS case, not an exceeded frame-loss gate.
+
+All60 CPU/GPU samples arrived with no missed slots. One baseline GPU
+hardware-wait value was unavailable and explicitly markedNA; that field
+has14 valid baseline samples. Raw driver waits remain non-utilization
+values, not normalized percentages. The recording had no further collector
+error. Next attribution test must change only Smooth FPS or only the
+fullscreen/windowed path while keeping the other setting fixed.
+
+A further short, unprivileged no-recorder Java sample in this new
+configuration contained no sampled `glFinish_Exec`/`gldFinish` path,
+unlike the prior Smooth-FPS-on sample; it did contain buffer-swap/CGL flush
+stacks. That strengthens Smooth FPS as a completion-wait candidate, but
+absence in a two-second sample and the changed fullscreen path are not
+proof of its exact implementation or the sole cause of the improvement.
+
 ## Encoder and container
 
 Synthetic moving-gradient input, 180 frames, x264 ultrafast/baseline, two

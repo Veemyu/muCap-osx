@@ -114,6 +114,12 @@ Options sidecars record the host Git revision/dirty state; logs record the
 target recorder binary's MD5. A host revision alone is not a compiled-binary
 identity. Source-clock/visibility failures must not be called capture success.
 
+The default series is finite: five variants times two rounds, ten runs.
+Each600-frame run records about ten seconds; the scene's safety lifetime
+keeps its window open for about23 seconds including startup/drain allowance.
+Use `--variants baseline blit-linear --rounds 1` for a two-run comparison.
+No further scenes are launched after the selected series completes.
+
 For subsequent user-controlled gameplay comparisons with CPU telemetry:
 
 ```sh

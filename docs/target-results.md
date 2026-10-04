@@ -49,6 +49,52 @@ game-render FPS reading. No script changes global Beam Sync. See the
 [diagnostic README](diagnostics/README.md) for the installed Quartz Debug
 and OpenGL Driver Monitor tools, units, setup and manual restore procedure.
 
+## First opt-in GL/copy comparison under Automatic Beam Sync
+
+After the user reported severe tearing with Disable, the user manually
+restored Automatic. No code changed global Beam Sync. Five coexisting
+variants were compared serially, twice each, with reversed order in the
+second round:1680x1050,600 native-CFR frames per run, identical encoder
+settings and the floating controlled scene.
+
+Values below are the median of the two **per-run** measurements, including
+failed scene-counter runs; failures are not filtered out to favor a backend.
+
+| Variant | Capture CPU mean, ms | CPU buffer-copy mean, ms | Buffered-write latency p95, ms | Strict live-ID passes |
+| --- | --- | --- | --- | --- |
+| `gl-fbo`, row-flip reference | 1.918 | 1.230 | 29.818 | 1/2 |
+| `gl-fbo-state`, row-flip | 1.907 | 1.237 | 29.320 | 1/2 |
+| `gl-blit`, row-flip | 2.089 | 1.426 | 29.906 | 2/2 |
+| `gl-fbo`, linear | 2.026 | 1.334 | 29.741 | 1/2 |
+| `gl-blit`, linear | 1.855 | 1.194 | 29.447 | 2/2 |
+
+All ten runs acquired/encoded600 frames with zero logged deadline/queue/age
+losses, zero CFR repeats and zero cadence skips. Three runs nevertheless
+had **one unobserved visible scene ID** each: reference round1, linear
+round1 and reused-state round2. The strict gate correctly failed the
+overall suite. Those runs also reported a scene-clock skip during the
+longer source lifetime, but its timing relative to capture is not established;
+do not assign the cause to the source timer or recorder without more evidence.
+
+Both blit configurations passed the short live-ID check twice. Combined
+blit/linear had about0.063 ms less capture CPU work than the reference
+(roughly3.3%); this is a **small provisional result**, not a statistically
+established gain or a cure for Minecraft's VSync halving. Isolated blit and
+linear had variable CPU-copy cost and no demonstrated overall win.
+CPU copy/draw submission fell from about0.042 to0.024 ms with blit, but these
+are CPU call timings, not GPU execution measurements.
+
+All variants compile with the native10.6 SDK for x86_64 and i386. Static
+owned-scene blit checks on both architectures matched the flipped
+CoreGraphics RGB reference exactly; moving gameplay is not a valid exact
+snapshot reference because the two acquisitions happen at different times.
+Converter tests additionally compare equivalent positive/negative-stride
+logical images. The default recorder/script still uses the reference.
+
+No promotion yet: one-minute integer60 regression, repeated gameplay with
+the same scene/settings and a no-recorder frame-time baseline, and the
+long-run gates remain outstanding. The comparison series has ended.
+
 ## Encoder and container
 
 Synthetic moving-gradient input, 180 frames, x264 ultrafast/baseline, two

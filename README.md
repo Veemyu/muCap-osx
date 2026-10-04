@@ -201,6 +201,9 @@ extensions fail explicitly rather than silently selecting another backend.
 The optimized `--snapshot gl-fbo` path refreshes the drawable, copies the real
 desktop inside the GPU to an owned offscreen framebuffer, and uses two PBOs
 for overlapped download. It does not draw to the physical display.
+`--snapshot gl-fbo-state` is an opt-in comparison backend with the same
+capture/copy/PBO chain and reusable constant draw state. `gl-fbo` remains
+the reference; no default changes or gameplay improvement are implied.
 `gl-pbo`, `gl-async` and `gl-triple` retain comparative transfer experiments;
 not every theoretical asynchronous path is fast on this driver.
 The GL paths remain experimental until exclusive-fullscreen gameplay, renderer

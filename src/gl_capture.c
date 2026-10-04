@@ -44,6 +44,22 @@ void tr_gl_capture_close(tr_gl_capture *capture)
     memset(capture, 0, sizeof(*capture));
 }
 
+static void fbo_draw_state(size_t width, size_t height)
+{
+    glViewport(0, 0, width, height);
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glOrtho(0, width, 0, height, -1, 1);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+    glDisable(GL_BLEND);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_DITHER);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_TEXTURE_RECTANGLE_ARB);
+    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+}
+
 int tr_gl_capture_open(tr_gl_capture *capture, CGDirectDisplayID display,
                         unsigned shared_texture)
 {
@@ -58,6 +74,7 @@ int tr_gl_capture_open(tr_gl_capture *capture, CGDirectDisplayID display,
     void *pixels = NULL;
     memset(capture, 0, sizeof(*capture));
     capture->refresh_drawable = 1;
+    capture->reuse_state = shared_texture == 6;
     capture->display = display;
     capture->width = CGDisplayPixelsWide(display);
     capture->height = CGDisplayPixelsHigh(display);
@@ -136,7 +153,7 @@ int tr_gl_capture_open(tr_gl_capture *capture, CGDirectDisplayID display,
                 capture->pixels + i * capture->stride * capture->height);
         }
         glPixelStorei(GL_UNPACK_CLIENT_STORAGE_APPLE, GL_FALSE);
-    } else if (shared_texture == 2 || shared_texture == 5) {
+    } else if (shared_texture == 2 || shared_texture == 5 || shared_texture == 6) {
         unsigned i;
         if (!tr_gl_extension_supported((const char *)glGetString(GL_EXTENSIONS),
                                         "GL_ARB_pixel_buffer_object")) {
@@ -150,7 +167,7 @@ int tr_gl_capture_open(tr_gl_capture *capture, CGDirectDisplayID display,
                           NULL, GL_STREAM_READ);
         }
         glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
-        if (shared_texture == 5) {
+        if (shared_texture == 5 || shared_texture == 6) {
             if (!tr_gl_extension_supported((const char *)glGetString(GL_EXTENSIONS),
                                             "GL_EXT_framebuffer_object") ||
                 !tr_gl_extension_supported((const char *)glGetString(GL_EXTENSIONS),
@@ -183,6 +200,8 @@ int tr_gl_capture_open(tr_gl_capture *capture, CGDirectDisplayID display,
                 goto fail;
             }
             glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, 0);
+            if (capture->reuse_state)
+                fbo_draw_state(capture->width, capture->height);
         }
     }
     if (glGetError() != GL_NO_ERROR) {
@@ -198,6 +217,7 @@ int tr_gl_capture_open(tr_gl_capture *capture, CGDirectDisplayID display,
            "display_exclusive=0 row_order=bottom-up transfer=%s swap_interval=%d\n",
            glGetString(GL_RENDERER), (unsigned long)capture->width,
            (unsigned long)capture->height,
+           shared_texture == 6 ? "gpu-copy-fbo-state-pbo" :
            shared_texture == 5 ? "gpu-copy-fbo-pbo" :
            shared_texture == 4 ? "triple-shared-texture" :
            shared_texture == 3 ? "double-shared-texture" :
@@ -306,19 +326,10 @@ int tr_gl_capture_submit(tr_gl_capture *capture, unsigned slot, uint64_t timesta
         glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, capture->copy_fbo);
         glReadBuffer(GL_COLOR_ATTACHMENT0_EXT);
         glDrawBuffer(GL_COLOR_ATTACHMENT0_EXT);
-        glViewport(0, 0, capture->width, capture->height);
-        glMatrixMode(GL_PROJECTION);
-        glLoadIdentity();
-        glOrtho(0, capture->width, 0, capture->height, -1, 1);
-        glMatrixMode(GL_MODELVIEW);
-        glLoadIdentity();
-        glDisable(GL_BLEND);
-        glDisable(GL_DEPTH_TEST);
-        glDisable(GL_DITHER);
-        glDisable(GL_CULL_FACE);
-        glEnable(GL_TEXTURE_RECTANGLE_ARB);
-        glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
-        glBindTexture(GL_TEXTURE_RECTANGLE_ARB, capture->texture);
+        if (!capture->reuse_state) {
+            fbo_draw_state(capture->width, capture->height);
+            glBindTexture(GL_TEXTURE_RECTANGLE_ARB, capture->texture);
+        }
         glBegin(GL_QUADS);
         glTexCoord2f(0, 0); glVertex2f(0, 0);
         glTexCoord2f(capture->width, 0); glVertex2f(capture->width, 0);
@@ -326,7 +337,8 @@ int tr_gl_capture_submit(tr_gl_capture *capture, unsigned slot, uint64_t timesta
         glVertex2f(capture->width, capture->height);
         glTexCoord2f(0, capture->height); glVertex2f(0, capture->height);
         glEnd();
-        glDisable(GL_TEXTURE_RECTANGLE_ARB);
+        if (!capture->reuse_state)
+            glDisable(GL_TEXTURE_RECTANGLE_ARB);
     }
     capture->gpu_copy_ns += tr_now_ns() - stage;
     stage = tr_now_ns();

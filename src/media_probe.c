@@ -24,7 +24,7 @@
 
 enum snapshot_backend {
     SNAP_DISPLAY, SNAP_WINDOWS, SNAP_GL, SNAP_GL_TEXTURE, SNAP_GL_PBO, SNAP_GL_ASYNC,
-    SNAP_GL_TRIPLE, SNAP_GL_FBO
+    SNAP_GL_TRIPLE, SNAP_GL_FBO, SNAP_GL_FBO_STATE
 };
 
 typedef struct {
@@ -392,9 +392,11 @@ static int capture_bgra(const media_options *options, capture_state *state,
     int result = -1;
     if (options->snapshot == SNAP_GL || options->snapshot == SNAP_GL_TEXTURE ||
         options->snapshot == SNAP_GL_PBO || options->snapshot == SNAP_GL_ASYNC ||
-        options->snapshot == SNAP_GL_TRIPLE || options->snapshot == SNAP_GL_FBO) {
+        options->snapshot == SNAP_GL_TRIPLE || options->snapshot == SNAP_GL_FBO ||
+        options->snapshot == SNAP_GL_FBO_STATE) {
         if (!state->gl.context &&
             tr_gl_capture_open(&state->gl, CGMainDisplayID(),
+                                options->snapshot == SNAP_GL_FBO_STATE ? 6 :
                                 options->snapshot == SNAP_GL_FBO ? 5 :
                                 options->snapshot == SNAP_GL_TRIPLE ? 4 :
                                 options->snapshot == SNAP_GL_ASYNC ? 3 :
@@ -876,7 +878,7 @@ static int run_pipeline(x264_t *encoder, const media_options *options)
     unsigned pending_slot = 0, phase =
         options->snapshot == SNAP_GL_TRIPLE ? 2 :
         options->snapshot == SNAP_GL_PBO || options->snapshot == SNAP_GL_ASYNC ||
-        options->snapshot == SNAP_GL_FBO ? 1 : 0;
+        options->snapshot == SNAP_GL_FBO || options->snapshot == SNAP_GL_FBO_STATE ? 1 : 0;
     unsigned gpu_slots = phase == 2 ? 3 : 2;
     uint64_t start = 0, finish;
     double *capture_times = calloc(options->frames, sizeof(double));
@@ -1279,6 +1281,7 @@ static int run(const media_options *options)
                "timestamps=synthetic_no_realtime_sync\n",
                (unsigned long)CGDisplayPixelsWide(CGMainDisplayID()),
                (unsigned long)CGDisplayPixelsHigh(CGMainDisplayID()), options->paced,
+               options->snapshot == SNAP_GL_FBO_STATE ? "legacy-cgl-fbo-state" :
                options->snapshot == SNAP_GL_FBO ? "legacy-cgl-private-fbo" :
                options->snapshot == SNAP_GL_TRIPLE ? "legacy-cgl-triple-texture" :
                options->snapshot == SNAP_GL_ASYNC ? "legacy-cgl-double-texture" :
@@ -1442,11 +1445,13 @@ int main(int argc, char **argv)
             if (strcmp(argv[i + 1], "display") && strcmp(argv[i + 1], "windows") &&
                 strcmp(argv[i + 1], "gl") && strcmp(argv[i + 1], "gl-texture") &&
                 strcmp(argv[i + 1], "gl-pbo") && strcmp(argv[i + 1], "gl-async") &&
-                strcmp(argv[i + 1], "gl-triple") && strcmp(argv[i + 1], "gl-fbo")) {
+                strcmp(argv[i + 1], "gl-triple") && strcmp(argv[i + 1], "gl-fbo") &&
+                strcmp(argv[i + 1], "gl-fbo-state")) {
                 fprintf(stderr, "Unknown capture backend\n");
                 return 2;
             }
-            options.snapshot = !strcmp(argv[i + 1], "gl-fbo") ? SNAP_GL_FBO :
+            options.snapshot = !strcmp(argv[i + 1], "gl-fbo-state") ? SNAP_GL_FBO_STATE :
+                               !strcmp(argv[i + 1], "gl-fbo") ? SNAP_GL_FBO :
                                !strcmp(argv[i + 1], "gl-triple") ? SNAP_GL_TRIPLE :
                                !strcmp(argv[i + 1], "gl-async") ? SNAP_GL_ASYNC :
                                !strcmp(argv[i + 1], "gl-pbo") ? SNAP_GL_PBO :

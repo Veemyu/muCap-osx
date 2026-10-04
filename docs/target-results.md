@@ -29,6 +29,26 @@ Both x86_64 and i386 builds use the target SDK and run on the target.
 Encoder/muxer libraries are statically linked; no modern external dylib is
 required. SSE2 is explicitly enabled for the i386 Intel build.
 
+## Gameplay and Beam Sync observations
+
+Three recent user gameplay clips each fully decoded as1680x1050,3600 frames,
+exact60/1 CFR and60 seconds. Logs show3593 acquisitions, zero deadline or
+queue/age losses and seven explicit cadence repeats. This does not qualify
+60 distinct gameplay images or low gameplay impact.
+
+A larger-window night clip visibly reported30 game FPS. A later recording
+with Quartz Debug's Disable Beam Sync selected showed sampled game readings
+of73,65,66 and70 FPS. Capture p95 remained about2.20 ms and conversion
+about3.55 ms; capture-to-buffered-write p95 was39.88 ms. The game/scene and
+encoding workload differ, so this is **not** a controlled causal A/B test.
+The selected UI state is visible, but compositor enforcement is not
+independently measured. Tearing-free capture is not established.
+
+The display/capture clock remains59.883252818 Hz regardless of a higher
+game-render FPS reading. No script changes global Beam Sync. See the
+[diagnostic README](diagnostics/README.md) for the installed Quartz Debug
+and OpenGL Driver Monitor tools, units, setup and manual restore procedure.
+
 ## Encoder and container
 
 Synthetic moving-gradient input, 180 frames, x264 ultrafast/baseline, two

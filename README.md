@@ -31,6 +31,9 @@ or missing IDs. Capture-to-buffered-movie-write p95 was about29 ms.
 This qualifies the controlled Quartz/Cocoa animation, **not all games or GPU
 switching**. Audio and a UI are not implemented yet.
 
+For Quartz Debug Beam Sync controls, OpenGL Driver Monitor setup and
+benchmark interpretation, see [graphics diagnostics](docs/diagnostics/README.md).
+
 ## Build and run
 
 ```sh

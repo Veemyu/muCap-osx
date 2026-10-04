@@ -1,0 +1,96 @@
+# Snow Leopard graphics diagnostics
+
+The target has Quartz Debug and OpenGL Driver Monitor installed in
+`/Developer/Applications/Graphics Tools/`. These tools complement muCap's
+stage timings; they do not establish hardware H.264 encoding.
+
+## Quartz Debug: Beam Sync
+
+Open Quartz Debug locally and use its Beam Sync controls. The user has
+confirmed that Disable and Force work on the target. A recorded test also
+shows Disable selected; this verifies the displayed selection, not an
+independent measurement of compositor enforcement.
+
+| Mode | Historical Apple description |
+| --- | --- |
+| Automatic | Coalesces updates with display synchronization where applicable. |
+| Disable | Disables system-wide beam synchronization, including coalesced updates; drawing may block less, but tearing is possible. |
+| Force | Forces coalescing/synchronization across applications. Useful as a separate diagnostic condition. |
+
+Beam Sync affects the **system**, not just muCap. It is distinct from the
+game's VSync and the recorder's context-local swap interval. The recorder
+currently reports swap interval0; that does not disable global Beam Sync.
+
+Before changing the mode, note the exact original selection. Hold one mode
+fixed for paired backend comparisons, then restore the original selection
+manually. Do not substitute Force for an original Automatic or Disabled
+state. Do not change game settings or window size at the same time.
+
+First-round backend tests use manually selected Disable. Automatic is a
+separate follow-up comparison; Disable is **not** an automatic muCap setting.
+Scripts never click Quartz Debug controls or invoke private setters.
+Tearing is acceptable for diagnosis only, not a silently accepted normal
+recording feature. Keep the tool panel outside any analyzed gameplay ROI.
+
+## OpenGL Driver Monitor: an empty graph is initially normal
+
+1. Choose **Monitors > Driver Monitors**, then the active Radeon driver.
+2. Click **Parameters** to open the parameter drawer.
+3. Double-click a parameter, or drag it into the list below the graph.
+   Adding parameters starts displaying data.
+4. Check the Action menu and Show column if a parameter is disabled or hidden.
+5. Under Preferences, check the sampling interval and optionally enable
+   descriptive names. Apply changes.
+
+The available parameters are driver-dependent. Use the parameters actually
+offered by this Radeon driver; examples in Apple's guide need not exist here.
+If the parameter drawer itself is empty or added parameters remain blank,
+record the driver/tool versions and this limitation rather than reporting
+zero GPU load. Recheck driver selection and enabled parameters before
+assuming the hardware exposes no counters.
+
+**Units matter:** byte throughput is measured per sampling interval and is
+not normalized to one second. For example,500 bytes over a two-second
+interval is250 bytes/second. Time-based values are in nanoseconds; count
+parameters have their own meanings.
+
+Choose **Monitors > Renderer Information** to inspect renderer capabilities
+and extensions. Monitor counters are **driver/system-wide**, not a direct
+breakdown of Java, muCap and WindowServer GPU usage. Do not sum a parent
+counter with its children and count the same work twice.
+
+Keep monitoring overhead the same in both benchmark conditions, or leave
+the monitor off in both. Remote monitoring is optional and must be enabled
+explicitly; no scripts enable it or install additional tools.
+
+## Interpreting muCap and gameplay measurements
+
+CPU wall time around GL submission is not GPU execution time. Refresh,
+copy/draw, readback/flush, mapping wait and CPU copy must be distinguished.
+OpenGL Profiler and compatible Instruments are separate app-level tools;
+Apple recommends them before Driver Monitor for ordinary performance work.
+
+Keep the renderer, source, resolution, game settings, codec settings, Beam
+Sync mode and monitoring configuration fixed. Compare backends **serially**,
+not simultaneously on the same GPU. Include a no-recorder gameplay baseline.
+Preserve the current `gl-fbo` reference and report unsupported experiments
+explicitly rather than silently falling back.
+
+File cadence, captured-image freshness and game frame times are separate
+measurements. The target display reports59.883252818 Hz; a game reporting
+70 FPS does not create a70-Hz display or70-FPS capture. Integer60 output
+remains CFR, with expected cadence repeats counted separately from loss.
+Lossy decoded frame hashes and HUD updates do not prove source uniqueness.
+
+Use the controlled scene's visible frame IDs for live-capture qualification.
+Keep recordings, screenshots, monitoring data and logs in private ignored
+artifacts; publish only non-sensitive summarized results.
+
+## Primary sources
+
+- [Apple QA1236: Quartz Debug and Beam Sync](https://developer.apple.com/library/archive/qa/qa1236/_index.html)
+- [Apple: Using OpenGL Driver Monitor](https://developer.apple.com/library/archive/documentation/GraphicsImaging/Conceptual/OpenGLDriverMonitorUserGuide/Using/UsingOGLDM.html)
+- [Apple: Driver Monitor introduction and intended use](https://developer.apple.com/library/archive/documentation/GraphicsImaging/Conceptual/OpenGLDriverMonitorUserGuide/Introduction/Introduction.html)
+
+These are archived guides. Actual installed menus and supported counters
+take precedence; later examples are not a promise of10.6 API availability.

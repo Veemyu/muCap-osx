@@ -12,7 +12,7 @@ static void usage(void)
         "Options: --frames 1..10000 --fps 1..120 --timeout 1..3600 (default 30)\n"
         "         --width 16..4096 --height 16..4096\n"
         "         --display ID | --window ID (capture only)\n"
-        "         --texture 0..6 (frontbuffer; 5=FBO, 6=reused-state FBO)\n"
+        "         --texture 0..7 (frontbuffer; 5=FBO, 6=reused-state FBO, 7=blit)\n"
         "Capture reads screen pixels in memory; no images are written.\n"
         "GPU/compute use synthetic data, not desktop/game surfaces.\n");
 }
@@ -63,7 +63,7 @@ int main(int argc, char **argv)
             }
             value = &options.texture;
             minimum = 0;
-            maximum = 6;
+            maximum = 7;
         } else if (!strcmp(argv[i], "--display") ||
                    !strcmp(argv[i], "--window")) {
             if (strcmp(argv[1], "capture") ||

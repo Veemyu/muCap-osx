@@ -204,6 +204,9 @@ for overlapped download. It does not draw to the physical display.
 `--snapshot gl-fbo-state` is an opt-in comparison backend with the same
 capture/copy/PBO chain and reusable constant draw state. `gl-fbo` remains
 the reference; no default changes or gameplay improvement are implied.
+`--snapshot gl-blit` is a separate direct frontbuffer-to-FBO experiment,
+requiring `GL_EXT_framebuffer_blit`. Unsupported or failed blits report an
+error, never a silently selected fallback backend.
 `gl-pbo`, `gl-async` and `gl-triple` retain comparative transfer experiments;
 not every theoretical asynchronous path is fast on this driver.
 The GL paths remain experimental until exclusive-fullscreen gameplay, renderer

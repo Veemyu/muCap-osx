@@ -75,6 +75,7 @@ int tr_gl_capture_open(tr_gl_capture *capture, CGDirectDisplayID display,
     memset(capture, 0, sizeof(*capture));
     capture->refresh_drawable = 1;
     capture->reuse_state = shared_texture == 6;
+    capture->direct_blit = shared_texture == 7;
     capture->display = display;
     capture->width = CGDisplayPixelsWide(display);
     capture->height = CGDisplayPixelsHigh(display);
@@ -153,7 +154,8 @@ int tr_gl_capture_open(tr_gl_capture *capture, CGDirectDisplayID display,
                 capture->pixels + i * capture->stride * capture->height);
         }
         glPixelStorei(GL_UNPACK_CLIENT_STORAGE_APPLE, GL_FALSE);
-    } else if (shared_texture == 2 || shared_texture == 5 || shared_texture == 6) {
+    } else if (shared_texture == 2 || shared_texture == 5 || shared_texture == 6 ||
+               shared_texture == 7) {
         unsigned i;
         if (!tr_gl_extension_supported((const char *)glGetString(GL_EXTENSIONS),
                                         "GL_ARB_pixel_buffer_object")) {
@@ -167,22 +169,31 @@ int tr_gl_capture_open(tr_gl_capture *capture, CGDirectDisplayID display,
                           NULL, GL_STREAM_READ);
         }
         glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
-        if (shared_texture == 5 || shared_texture == 6) {
+        if (shared_texture == 5 || shared_texture == 6 || shared_texture == 7) {
             if (!tr_gl_extension_supported((const char *)glGetString(GL_EXTENSIONS),
                                             "GL_EXT_framebuffer_object") ||
-                !tr_gl_extension_supported((const char *)glGetString(GL_EXTENSIONS),
-                                            "GL_ARB_texture_rectangle")) {
+                (!capture->direct_blit &&
+                 !tr_gl_extension_supported((const char *)glGetString(GL_EXTENSIONS),
+                                             "GL_ARB_texture_rectangle"))) {
                 fprintf(stderr, "Private-FBO copy extensions unavailable\n");
                 goto fail;
             }
-            glGenTextures(1, &capture->texture);
-            glBindTexture(GL_TEXTURE_RECTANGLE_ARB, capture->texture);
-            glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-            glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-            glTexImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, GL_RGBA8, capture->width,
-                         capture->height, 0, GL_BGRA, GL_UNSIGNED_BYTE, NULL);
-            glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-            glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            if (capture->direct_blit &&
+                !tr_gl_extension_supported((const char *)glGetString(GL_EXTENSIONS),
+                                            "GL_EXT_framebuffer_blit")) {
+                fprintf(stderr, "Requested desktop framebuffer blit extension unavailable\n");
+                goto fail;
+            }
+            if (!capture->direct_blit) {
+                glGenTextures(1, &capture->texture);
+                glBindTexture(GL_TEXTURE_RECTANGLE_ARB, capture->texture);
+                glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+                glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+                glTexImage2D(GL_TEXTURE_RECTANGLE_ARB, 0, GL_RGBA8, capture->width,
+                             capture->height, 0, GL_BGRA, GL_UNSIGNED_BYTE, NULL);
+                glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+                glTexParameteri(GL_TEXTURE_RECTANGLE_ARB, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            }
             glGenTextures(1, &capture->copy_texture);
             glBindTexture(GL_TEXTURE_2D, capture->copy_texture);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
@@ -217,6 +228,7 @@ int tr_gl_capture_open(tr_gl_capture *capture, CGDirectDisplayID display,
            "display_exclusive=0 row_order=bottom-up transfer=%s swap_interval=%d\n",
            glGetString(GL_RENDERER), (unsigned long)capture->width,
            (unsigned long)capture->height,
+           shared_texture == 7 ? "gpu-blit-fbo-pbo" :
            shared_texture == 6 ? "gpu-copy-fbo-state-pbo" :
            shared_texture == 5 ? "gpu-copy-fbo-pbo" :
            shared_texture == 4 ? "triple-shared-texture" :
@@ -317,7 +329,17 @@ int tr_gl_capture_submit(tr_gl_capture *capture, unsigned slot, uint64_t timesta
     }
     capture->refresh_ns += tr_now_ns() - stage;
     stage = tr_now_ns();
-    if (capture->copy_fbo) {
+    if (capture->direct_blit) {
+        glBindFramebufferEXT(GL_READ_FRAMEBUFFER_EXT, 0);
+        glReadBuffer(GL_FRONT);
+        glBindFramebufferEXT(GL_DRAW_FRAMEBUFFER_EXT, capture->copy_fbo);
+        glDrawBuffer(GL_COLOR_ATTACHMENT0_EXT);
+        glBlitFramebufferEXT(0, 0, capture->width, capture->height,
+                             0, 0, capture->width, capture->height,
+                             GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, capture->copy_fbo);
+        glReadBuffer(GL_COLOR_ATTACHMENT0_EXT);
+    } else if (capture->copy_fbo) {
         glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, 0);
         glReadBuffer(GL_FRONT);
         glBindTexture(GL_TEXTURE_RECTANGLE_ARB, capture->texture);

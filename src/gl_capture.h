@@ -17,6 +17,7 @@ typedef struct {
     GLuint copy_fbo, copy_texture;
     unsigned refresh_drawable;
     unsigned reuse_state;
+    unsigned direct_blit;
     GLuint pbos[2];
     unsigned pending[3];
     uint64_t timestamps[3];

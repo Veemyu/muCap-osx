@@ -78,7 +78,21 @@ ssh TARGET_HOST 'cd muCap-osx && make ARCH=x86_64 SDK=/Developer/SDKs/MacOSX10.6
 python3 scripts/game_record.py UNIQUE-GAMEPLAY-NAME
 ```
 
-The recorder starts after a five-second countdown. CPU telemetry samples once
+For a standalone video-only minute without CPU telemetry, run locally on
+Snow Leopard after syncing the scripts:
+
+```sh
+sh ~/muCap-osx/scripts/record-1680x1050-60.sh
+```
+
+It starts after five seconds and records H.264/MOV at 1680x1050, integer60 CFR,
+limited to3600 output frames (60 seconds). Movies and logs are saved under
+`~/muCap-osx/artifacts/` as `mucap-1680x1050-60-YYYYMMDD-HHMMSS.mov` / `.log`.
+Existing files are not overwritten; a same-second filename collision fails
+explicitly. The90-second watchdog is a failure ceiling, not the recording
+duration. No display/VSync settings are changed and no audio is captured.
+
+The CPU diagnostic recorder also starts after five seconds. Its telemetry samples once
 per second: logical-core busy percentages from Mach counters; total CPU,
 thread count, running threads and RSS for the discovered Java PIDs and recorder
 PID from `libproc`; and a stock `top` log. Process CPU uses one logical core

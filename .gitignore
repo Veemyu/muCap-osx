@@ -4,6 +4,7 @@
 /artifacts/
 /DerivedData/
 /.cache/
+/.local/
 
 # Compiler/linker products.
 *.o

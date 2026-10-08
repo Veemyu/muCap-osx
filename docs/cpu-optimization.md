@@ -90,10 +90,10 @@ conversion/check work. This is not a one-minute CPU-candidate qualification
 or proof of a game-FPS improvement.
 
 ```sh
-ssh TARGET_HOST 'cd muCap-osx && make ARCH=x86_64 SDK=/Developer/SDKs/MacOSX10.6.sdk test-vex'
-sh scripts/remote.sh media convert-bench --width 1680 --height 1050 \
+make ARCH=x86_64 SDK=/Developer/SDKs/MacOSX10.6.sdk test-vex
+./build/x86_64/tinyrec-media-probe convert-bench --width 1680 --height 1050 \
   --frames 180 --convert native-vex
-sh scripts/remote.sh media convert-bench --width 1680 --height 1050 \
+./build/x86_64/tinyrec-media-probe convert-bench --width 1680 --height 1050 \
   --frames 180 --convert native-cache --cpu-pattern repeat
 ```
 
@@ -101,7 +101,7 @@ For an explicitly selected gameplay candidate, the standalone script's
 optional fourth argument chooses conversion. Omitting it preserves `native`:
 
 ```sh
-sh ~/muCap-osx/scripts/record-1680x1050-60.sh gl-blit linear automatic native-vex-cache
+sh scripts/record-1680x1050-60.sh gl-blit linear automatic native-vex-cache
 ```
 
 No scripts change global Beam Sync. Full integer60/movie/gameplay comparisons

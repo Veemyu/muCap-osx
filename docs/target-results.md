@@ -1,4 +1,4 @@
-# First target measurements
+# My target measurements and development results
 
 **Current result supersedes the early prototypes below:** a live native-CFR
 1680x1050 H.264 run completed3600/3600 acquisitions/frames over about one minute,
@@ -18,7 +18,7 @@ were changed.
 - Core i7-2675QM, eight logical CPUs, 8 GiB RAM.
 - Xcode 4.2 / Apple Clang 3.0, native `/Developer/SDKs/MacOSX10.6.sdk`.
 - Active Radeon HD 6750M, 512 MiB; Intel HD 3000 also enumerated by the OS.
-- Display restored by the user to 1680x1050 at 60 Hz. Initial inventory had
+- I restored the display to 1680x1050 at 60 Hz. Initial inventory had
   800x600; measurements below use the restored native resolution.
 - OpenGL renderer: ATI Radeon HD 6750M, OpenGL 2.1 ATI-1.6.38.
 - OpenCL exposed **one GPU: the Radeon**. The HD 3000 was not exposed as an
@@ -31,7 +31,7 @@ required. SSE2 is explicitly enabled for the i386 Intel build.
 
 ## Gameplay and Beam Sync observations
 
-Three recent user gameplay clips each fully decoded as1680x1050,3600 frames,
+Three of my gameplay clips each fully decoded as1680x1050,3600 frames,
 exact60/1 CFR and60 seconds. Logs show3593 acquisitions, zero deadline or
 queue/age losses and seven explicit cadence repeats. This does not qualify
 60 distinct gameplay images or low gameplay impact.
@@ -51,8 +51,8 @@ and OpenGL Driver Monitor tools, units, setup and manual restore procedure.
 
 ## First opt-in GL/copy comparison under Automatic Beam Sync
 
-After the user reported severe tearing with Disable, the user manually
-restored Automatic. No code changed global Beam Sync. Five coexisting
+After I observed severe tearing with Disable, I manually restored Automatic.
+No code changed global Beam Sync. Five coexisting
 variants were compared serially, twice each, with reversed order in the
 second round:1680x1050,600 native-CFR frames per run, identical encoder
 settings and the floating controlled scene.
@@ -97,8 +97,7 @@ long-run gates remain outstanding. The comparison series has ended.
 
 ## Candidate gameplay minute and CPU follow-up
 
-The requested standalone `gl-blit linear automatic` minute was executed
-once by the designated recording agent. It fully decoded as1680x1050,
+I tested one standalone `gl-blit linear automatic` minute. It fully decoded as1680x1050,
 3600 frames, exact60/1 CFR,60 seconds. Logs:3593 captures, seven cadence
 repeats, zero deadline/queue/age losses. Capture mean/p95 was1.962/2.146 ms,
 conversion3.478/3.593 ms, combined worker10.088/12.663 ms and buffered
@@ -107,7 +106,7 @@ latency p95/p9939.823/48.425 ms.
 F3 samples remained about29-30 game FPS with title bar/Dock visible.
 The file's60-FPS cadence is not60-FPS gameplay; no improvement of the
 Automatic Beam Sync game cadence is demonstrated. The Beam Sync label is
-user-reported, not a getter verification. Sparse sampled frames do not
+manually recorded, not a getter verification. Sparse sampled frames do not
 establish tearing-free capture. No CPU candidate was enabled in this movie.
 
 Subsequent CPU-only tests, with no competing recording, validate an opt-in
@@ -117,8 +116,8 @@ experimental backend was promoted to default.
 
 ## Native-VEX gameplay minute with Tiny render distance
 
-A subsequent requested minute used `gl-blit linear automatic native-vex`,
-with caching disabled. The user set Minecraft Render Distance to **Tiny**,
+A subsequent minute used `gl-blit linear automatic native-vex`,
+with caching disabled. I set Minecraft Render Distance to **Tiny**,
 keeping1680x1050 capture and a maximized windowed game.
 
 Full decode and exact PTS checks passed:3600 frames,60.000 seconds,
@@ -144,7 +143,7 @@ of3600 unique physical presentations or tearing-free capture is made.
 
 ## Normal CPU/GPU/queue diagnostic pass
 
-The user identified the earlier mixed-distance clip as Tiny/Far/Normal
+I identified the earlier mixed-distance clip as Tiny/Far/Normal
 transitions followed by Short, stable near60 FPS after about32 seconds.
 It must not be averaged as a single fixed-setting performance profile.
 
@@ -207,7 +206,7 @@ while preserving live image checks. No automatic default promotion.
 
 ## VRAM after graceful game shutdown
 
-After the user saved/quit Minecraft normally, the Radeon registry reported
+After I saved and quit Minecraft normally, the Radeon registry reported
 489,238,528 free bytes, about466.6 MiB. Relative to the earlier no-recorder
 game-open baseline of99.3 MiB free, about367.2 MiB was reclaimed; with a
 nominal512 MiB card, remaining system-wide use is about45.4 MiB.
@@ -227,10 +226,10 @@ Relevant saved graphics preferences were read without modification:
 Smooth FPS is therefore a concrete manual-setting ablation candidate,
 consistent with the glFinish stacks but not yet proven to cause them.
 
-## User-configured F11 fullscreen, Smooth FPS off
+## My F11 fullscreen configuration, Smooth FPS off
 
 The next authorized run kept Normal but used F11 fullscreen, Smooth FPS off
-and the user's OptiFine VSync/60 setting, with the same recorder
+and my OptiFine VSync/60 setting, with the same recorder
 `gl-blit/linear/native-vex` flags. This changes two presentation conditions
 from the earlier windowed/Smooth-FPS-on case, so it is not an isolated
 setting A/B.
@@ -271,9 +270,9 @@ stacks. That strengthens Smooth FPS as a completion-wait candidate, but
 absence in a two-second sample and the changed fullscreen path are not
 proof of its exact implementation or the sole cause of the improvement.
 
-The user subsequently reported no visible tearing in the game, no hard
+I subsequently observed no visible tearing in the game and no hard
 drop to 30 FPS under the current OptiFine VSync setting, and chose to retain
-this configuration. Record this as **user-observed display quality**,
+this configuration. This is **my visual observation**,
 not an independently instrumented scanout/movie-tearing proof or a verified
 adaptive-VSync implementation. Global Beam Sync and recorder defaults
 remain unchanged. No further benchmarks, game-setting changes or display
@@ -383,7 +382,7 @@ and mode decisions are not part of the microbenchmark.
 
 ## Historical API correction and raw-recording update
 
-The user's ScreenFlow comparison led to rechecking historical capture sources
+My ScreenFlow comparison led me to recheck historical capture sources
 rather than treating our CoreGraphics measurements as a hardware ceiling.
 The [2007 Apple sample mirrored here](https://github.com/moksamedia/Screen-Capture)
 uses the old fullscreen binding, a single-buffer context and rectangle/client-

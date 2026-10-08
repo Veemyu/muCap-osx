@@ -3,10 +3,14 @@
 The canonical repository is <https://github.com/Veemyu/muCap-osx>, branch `main`.
 
 Create regular, small commits at coherent implementation or documentation
-milestones. Keep the repository's configured user identity as both author and
-committer: **Veemyu**. Do not add AI/Copilot author attribution or
-`Co-authored-by` trailers. Do not amend existing commits without an explicit
-request.
+milestones. Use your own Git identity and attribute contributions accurately.
+Do not amend or rewrite shared commits without coordination.
+
+Keep personal connection settings and remote automation under ignored
+`.local/`, never in public scripts or documentation. Public target-side
+recording/diagnostic launchers must run locally without personal SSH defaults
+or a Python installation. Describe my benchmark observations as my own,
+without inventing independent confirmation or a separate test team.
 
 Build the Intel targets with the real Snow Leopard 10.6 SDK; host-only tests
 do not establish target compatibility. Keep recordings, benchmark logs,

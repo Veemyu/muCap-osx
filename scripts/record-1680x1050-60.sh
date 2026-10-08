@@ -40,7 +40,7 @@ OUTPUT="$ROOT/artifacts/mucap-1680x1050-60-${STAMP}.mov"
 LOG="$ROOT/artifacts/mucap-1680x1050-60-${STAMP}.log"
 set -C
 : > "$LOG"
-printf 'benchmark_backend=%s cpu_copy=%s convert=%s beam_sync=%s beam_sync_verification=user-reported\nrecorder_md5=' \
+printf 'benchmark_backend=%s cpu_copy=%s convert=%s beam_sync=%s beam_sync_verification=manual-label\nrecorder_md5=' \
     "$BACKEND" "$COPY" "$CONVERT" "$BEAM" >> "$LOG"
 md5 -q "$RECORDER" >> "$LOG"
 

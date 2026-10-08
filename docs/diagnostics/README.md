@@ -1,13 +1,12 @@
 # Snow Leopard graphics diagnostics
 
-The target has Quartz Debug and OpenGL Driver Monitor installed in
+My test machine has Quartz Debug and OpenGL Driver Monitor installed in
 `/Developer/Applications/Graphics Tools/`. These tools complement muCap's
 stage timings; they do not establish hardware H.264 encoding.
 
 ## Quartz Debug: Beam Sync
 
-Open Quartz Debug locally and use its Beam Sync controls. The user has
-confirmed that Disable and Force work on the target. A recorded test also
+Open Quartz Debug locally and use its Beam Sync controls. I tested Disable and Force on my target. A recorded test also
 shows Disable selected; this verifies the displayed selection, not an
 independent measurement of compositor enforcement.
 
@@ -27,7 +26,7 @@ manually. Do not substitute Force for an original Automatic or Disabled
 state. Do not change game settings or window size at the same time.
 
 Initial diagnostic tests used manually selected Disable. After observing
-severe tearing, the user restored Automatic; subsequent comparisons hold
+severe tearing, I restored Automatic; subsequent comparisons hold
 Automatic fixed. Disable is **not** an automatic muCap setting.
 Scripts never click Quartz Debug controls or invoke private setters.
 Tearing is acceptable for diagnosis only, not a silently accepted normal
@@ -98,41 +97,46 @@ artifacts; publish only non-sensitive summarized results.
 conversion experiment. All are explicitly selected; unsupported blits
 fail rather than falling back.
 
-After syncing/building, from the modern host's Git checkout:
+After building `media` and `scene`, run locally on Snow Leopard only when the
+floating animation window is acceptable:
 
 ```sh
-python3 scripts/compare_backends.py --name UNIQUE-AUTO-COMPARISON \
-  --beam-sync automatic --fps native --frames 600 --rounds 2
+sh scripts/compare-local.sh UNIQUE-AUTO-COMPARISON
 ```
 
-Only run this when the temporary floating animation window is acceptable.
-The supervisor runs comparisons serially, reverses variant order in alternate
-rounds, and retains failures in its JSON report. Native qualification requires
-consecutive visible IDs; integer60 allows repeats but rejects unobserved IDs.
-The Beam Sync option is a **user-reported label**, not a setting change.
-Options sidecars record the host Git revision/dirty state; logs record the
-target recorder binary's MD5. A host revision alone is not a compiled-binary
-identity. Source-clock/visibility failures must not be called capture success.
+The shell launcher runs five variants serially, then reverses their order
+for a second round, retaining every run's files and reporting process failures.
+It does not perform decoding: use the modern-host verifier described in
+[usage](../usage.md) for each output. Native qualification requires consecutive
+visible IDs; integer60 allows repeats but rejects unobserved IDs.
+
+My earlier remote-supervised comparisons stored JSON reports and recorded
+the source revision/dirty state and target binary MD5. These historical
+reports are private artifacts, not outputs promised by the new local
+comparison script. A source revision alone is not a compiled-binary identity.
+The standalone script's Beam Sync label is manually supplied, not a getter
+verification or setting change. Source-clock/visibility failures must not be
+called capture success.
 
 The default series is finite: five variants times two rounds, ten runs.
-Each600-frame run records about ten seconds; the scene's safety lifetime
-keeps its window open for about23 seconds including startup/drain allowance.
-Use `--variants baseline blit-linear --rounds 1` for a two-run comparison.
+Each600-frame run records about ten seconds; the local scene has a30-second
+bounded lifetime including startup/drain allowance. For a two-run comparison,
+invoke `motion-record.sh` once for the reference and once for blit/linear.
 No further scenes are launched after the selected series completes.
 
-For subsequent user-controlled gameplay comparisons with CPU telemetry:
+For locally initiated gameplay comparisons with CPU telemetry:
 
 ```sh
-python3 scripts/game_record.py UNIQUE-GAME-BASELINE --beam-sync automatic
-python3 scripts/game_record.py UNIQUE-GAME-BLIT --snapshot gl-blit \
-  --cpu-copy linear --beam-sync automatic
+sh scripts/diagnostic-record.sh UNIQUE-GAME-REFERENCE --baseline 15
+sh scripts/diagnostic-record.sh UNIQUE-GAME-BLIT --snapshot gl-blit \
+  --cpu-copy linear --baseline 15
 ```
 
 Run these separately in the same scene/settings and include a no-recorder
 baseline. Each recording is integer60 CFR,3600 frames. The standalone script
 on Snow Leopard also accepts optional positional backend, copy and Beam Sync
 label arguments; no arguments retain the original baseline.
-An optional fourth standalone argument, or the host supervisors' `--convert`,
+An optional fourth standalone argument, or the local launcher's `--convert`,
 selects the [CPU conversion/cache experiments](../cpu-optimization.md).
 It never changes the frame budget or Beam Sync. CPU-only `convert-bench`
 does not open the rainbow window.
@@ -142,13 +146,13 @@ does not open the rainbow window.
 For a prepared game scene, holding Render Distance and Automatic fixed:
 
 ```sh
-ssh TARGET_HOST 'cd muCap-osx && make ARCH=x86_64 SDK=/Developer/SDKs/MacOSX10.6.sdk monitor gpu-monitor media'
-python3 scripts/game_record.py UNIQUE-NORMAL-DIAGNOSTIC --snapshot gl-blit \
-  --cpu-copy linear --convert native-vex --beam-sync automatic \
-  --render-distance Normal --gpu --baseline-seconds 15
+make ARCH=x86_64 SDK=/Developer/SDKs/MacOSX10.6.sdk monitor gpu-monitor media
+sh scripts/diagnostic-record.sh UNIQUE-NORMAL-DIAGNOSTIC --snapshot gl-blit \
+  --cpu-copy linear --convert native-vex --gpu --baseline 15
 ```
 
-This collects a no-recorder baseline, then one integer60 gameplay minute.
+Set the game condition manually and add `--pid PID` for its process.
+This collects a no-recorder baseline, then one integer60 recording minute.
 CPU/core and GPU samplers are separate processes from capture. Each has a
 dedicated CSV writer thread and a bounded eight-row queue; samples are
 timestamped before publishing, not when written. Recorder queue timings
